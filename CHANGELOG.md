@@ -6,6 +6,13 @@ All notable changes to Nuage DB. Versions follow [Semantic Versioning](https://s
 
 ### Added
 
+- **The dashboard shows what a database holds.** A card of `/app` opens on the application's
+  **Content**: its tables with their rows (a search field when there are many), then a table's
+  rows page by page (50 at a time, in the order of the key), a row whole (tap it: every column,
+  long texts and JSON unabridged, NULL marked), and the table's structure (columns, types,
+  keys, indexes). Read only; the figures are under **Activity**. It reads the new
+  **`GET /api/browse/{app}`** and **`GET /api/browse/{app}/{table}?page=N`**, open to a console
+  session or the management token (any application) and to an application's token (its own).
 - **Nuage DB Editor manages an application's data**, as a database tool does, with the
   application's own token (`NUAGE_TOKEN`), so no management token is needed (a server on Heroku
   often has none). A card of the start page opens it; the applications opened before reopen in

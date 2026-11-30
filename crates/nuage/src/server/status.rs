@@ -57,7 +57,7 @@ pub(crate) enum View {
     Public,
 }
 
-fn access(state: &State, req: &Request<Incoming>) -> Option<View> {
+pub(crate) fn access(state: &State, req: &Request<Incoming>) -> Option<View> {
     // The management token already makes tokens for any application: seeing
     // them all gives it nothing more.
     if state.admin.is_logged_in(req.headers()) || super::manage::has_admin_token(state, req.headers()) {

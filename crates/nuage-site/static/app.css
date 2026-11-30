@@ -2529,6 +2529,179 @@ h3 {
   margin-top: 20px;
 }
 
+/* An application's panel: its content (tables, rows) or its activity. */
+.sheet-tabs[hidden],
+.sheet-content[hidden],
+.sheet-live[hidden],
+.explore-search[hidden] {
+  display: none;
+}
+
+.sheet-live > * + *,
+.explore-body > * + * {
+  margin-top: 14px;
+}
+
+.explore-search {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  /* 16px at least: iOS does not zoom into the field. */
+  font: 400 1rem/1.3 var(--font-mono);
+}
+
+.explore-search:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.explore-note,
+.explore-count {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.explore-failed {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+
+.explore-tables {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.explore-tables li + li {
+  border-top: 1px solid var(--border);
+}
+
+.explore-table {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.explore-table:hover,
+.explore-table:focus-visible {
+  background: var(--surface-2);
+}
+
+.explore-table-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.explore-table-rows {
+  flex: none;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.explore-table svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--text-dim);
+}
+
+.explore-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.explore-title {
+  margin: 0;
+  font-size: 1.05rem;
+  overflow-wrap: anywhere;
+}
+
+.explore-grid td,
+.explore-grid th {
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.explore-row {
+  cursor: pointer;
+}
+
+.explore-row:hover td,
+.explore-row:focus-visible td {
+  background: var(--surface-2);
+}
+
+.explore-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.is-null {
+  color: var(--text-dim);
+  font-style: italic;
+}
+
+.explore-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.explore-pager-text {
+  display: grid;
+  justify-items: center;
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.explore-pager .btn[disabled] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.explore-fields > div {
+  display: grid;
+  gap: 4px;
+}
+
+.explore-fields dd.explore-value {
+  text-align: left;
+  font-weight: 500;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.explore-indexes {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.88rem;
+}
+
 @keyframes sheet-up {
   from {
     transform: translateY(24px);

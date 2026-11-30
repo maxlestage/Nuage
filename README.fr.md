@@ -1046,7 +1046,9 @@ HTTPS.
 
 - **`/app`**, le tableau de bord en direct : requêtes par seconde, latence p50/p99,
   connexions, services, stockage, cache, journal d'écriture, sauvegardes, une carte par application (ses requêtes, sa latence, ses données, ses branches, son chiffrement ; des pastilles restreignent les cartes et le journal à l'une d'elles),
-  et un journal d'événements en direct. C'est un îlot Rust/WebAssembly qui lit `/api/status`,
+  et un journal d'événements en direct. Une carte s'ouvre sur le **Contenu** de l'application :
+  ses tables (cherchées par nom), les lignes d'une table page par page, une ligne en entier, la
+  structure de la table (lecture seule, `/api/browse`) ; son onglet **Activité** a les chiffres. C'est un îlot Rust/WebAssembly qui lit `/api/status`,
   puis suit `/api/status/stream` (Server-Sent Events, chaque seconde). Il est privé : le lien
   **Se connecter** passe par `/admin?next=/fr/app/` et revient au tableau de bord. Avec
   `NUAGE_PUBLIC_STATUS=true`, les visiteurs voient la partie publique. Il s'installe comme une
@@ -1067,6 +1069,7 @@ HTTPS.
 | `/v1/files` | les fichiers de l'application, par des liens signés vers son bucket (voir [Fichiers](#fichiers)) | un jeton de l'application ; un jeton en lecture seule liste et télécharge |
 | `/api/health` | `{"status":"ok"}` | public |
 | `/api/status`, `/api/status/stream` | statut en direct, en JSON et en Server-Sent Events | jeton d'une application (cette application), jeton de gestion ou session de la console (toutes) |
+| `/api/browse/{app}`, `/api/browse/{app}/{table}?page=N` | les tables d'une application, et une page des lignes d'une table (lecture seule : l'onglet **Contenu** du tableau de bord) | jeton d'une application (la sienne), jeton de gestion ou session de la console (toutes) |
 | `/api/apps` | l'API de gestion : les applications et leurs jetons (voir [Créer une application en une commande](#créer-une-application-en-une-commande)) | `Authorization: Bearer <NUAGE_ADMIN_TOKEN>` |
 | `/admin` | la console | `NUAGE_ADMIN_PASSWORD` |
 | tout le reste | le site, `/app` compris | public |

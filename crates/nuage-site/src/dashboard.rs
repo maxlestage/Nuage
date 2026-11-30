@@ -12,6 +12,7 @@ use active::html::svg;
 use active::prelude::*;
 
 use crate::details::{self, Detail, opener};
+use crate::explore::{self, Explorer};
 use crate::i18n::{Texts, fill, t};
 use crate::icons::{Icon, icon};
 use crate::routes::{Lang, Page, href};
@@ -230,6 +231,21 @@ pub fn dashboard(props: &str) -> Node {
     let Live { data, conn, now, history, app_history, filter, log, updated, .. } = live;
     // The card whose details are open.
     let detail: State<Option<Detail>> = use_state(None);
+    // An application's panel: its content (the default) or its activity.
+    let content_tab = use_state(true);
+    let explorer = use_state(Explorer::default());
+    let search = use_state(String::new());
+    // A panel opened on an application reads its content again.
+    watch(
+        move || detail.get(),
+        move |new, _old| {
+            if let Some(Detail::App(name)) = new {
+                content_tab.set(true);
+                search.set(String::new());
+                explore::open_app(explorer, name.clone());
+            }
+        },
+    );
     let open_label = move |name: &str| format!("{} : {name}", tx.detail_open);
 
     // A value of the status, or a dash.
@@ -692,6 +708,16 @@ pub fn dashboard(props: &str) -> Node {
             },
         ));
 
+    let app_open = move || detail.with(|d| matches!(d, Some(Detail::App(_))));
+    let app_tab = move |label: &'static str, content: bool| {
+        button()
+            .attr("type", "button")
+            .class("chip")
+            .class_if("is-active", move || content_tab.get() == content)
+            .attr_dyn("aria-pressed", move || (content_tab.get() == content).to_string())
+            .text(label)
+            .on_click(move |_| content_tab.set(content))
+    };
     let sheet = div()
         .class("sheet-layer")
         .bool_attr("hidden", move || detail.with(|d| d.is_none()))
@@ -724,14 +750,41 @@ pub fn dashboard(props: &str) -> Node {
                                 .on_click(move |_| detail.set(None)),
                         ),
                 )
-                .child(div().class("sheet-body").children_dyn(move || {
-                    let Some(which) = detail.get() else { return Vec::new() };
-                    let n = now.get();
-                    let h = history.get();
-                    let ah = app_history.get();
-                    let lines = log.get();
-                    data.with(|d| details::body(tx, &which, d.as_ref(), n, &h, &ah, &lines, detail))
-                })),
+                .child(
+                    div()
+                        .class("sheet-body")
+                        .child(
+                            div()
+                                .class("chips sheet-tabs")
+                                .attr("role", "group")
+                                .bool_attr("hidden", move || !app_open() || !private())
+                                .child(app_tab(tx.ex_tab_content, true))
+                                .child(app_tab(tx.ex_tab_activity, false)),
+                        )
+                        .child(
+                            div()
+                                .class("sheet-content")
+                                .bool_attr("hidden", move || !app_open() || !private() || !content_tab.get())
+                                .child(explore::explorer(tx, explorer, search, login_href(lang))),
+                        )
+                        .child(
+                            div()
+                                .class("sheet-live")
+                                .bool_attr("hidden", move || app_open() && private() && content_tab.get())
+                                .children_dyn(move || {
+                                    let Some(which) = detail.get() else { return Vec::new() };
+                                    // The activity of an application is not made while its content shows.
+                                    if matches!(which, Detail::App(_)) && private() && content_tab.get() {
+                                        return Vec::new();
+                                    }
+                                    let n = now.get();
+                                    let h = history.get();
+                                    let ah = app_history.get();
+                                    let lines = log.get();
+                                    data.with(|d| details::body(tx, &which, d.as_ref(), n, &h, &ah, &lines, detail))
+                                }),
+                        ),
+                ),
         );
 
     div()
