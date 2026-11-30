@@ -917,6 +917,14 @@ y no cambia nada por su cuenta: cada cambio es un botón que pulsas, y dice lo q
   muestra, nunca se cambia, con dónde se cambia en ese alojamiento.
 - **Herramientas**: probar el token de una aplicación desde cualquier sitio, y generar un token
   (como `nuage genkey`).
+- **Los datos de una aplicación**, como una herramienta de bases de datos, con su propio token
+  (`NUAGE_TOKEN`; sin token de gestión): sus tablas y ramas; las filas de una tabla, página a
+  página, ordenadas con un clic en una columna, filtradas por un `WHERE`; celdas cambiadas en su
+  sitio (doble clic, o clic derecho: editar, poner a NULL, copiar), filas añadidas y borradas,
+  todo enviado en una transacción al **Guardar**; su estructura (columnas, claves, índices) y su
+  DDL; un editor SQL (Ctrl+Intro, una pregunta antes de una consulta que escribe, las últimas
+  consultas, resultados copiados como CSV o JSON). Un token de solo lectura solo recorre. El
+  token se guarda en el almacén de contraseñas del sistema, con el nombre de la aplicación.
 
 Eliminar una aplicación sigue en la consola, tras su confirmación escrita. Un servidor de 0.4.2
 a 0.4.6 también se abre, para sus aplicaciones y sus tokens; para lo que le falta (los ajustes,
@@ -1036,6 +1044,7 @@ instalador): el token viaja en una cabecera, y la cookie de la consola es `Secur
 |---|---|---|
 | `/v1/*` | el protocolo de la base, sobre la base de la aplicación que abre el token | `Authorization: Bearer <token de una aplicación>` |
 | `POST /v1/sql` | SQL con parámetros `?`, filas como objetos JSON (sitios, cualquier lenguaje) | un token de la aplicación; un token de solo lectura solo lee |
+| `GET /v1/tables` | las tablas de la aplicación: columnas, tipos, claves, índices, filas (`Nuage-Branch` para una rama) | un token de la aplicación, de solo lectura incluido |
 | `/v1/kv` | el almacén clave-valor de la aplicación (ver [Almacén clave-valor](#almacén-clave-valor)) | un token de la aplicación; un token de solo lectura lee |
 | `/v1/files` | los archivos de la aplicación, por enlaces firmados hacia su bucket (ver [Archivos](#archivos)) | un token de la aplicación; un token de solo lectura lista y descarga |
 | `/api/health` | `{"status":"ok"}` | público |

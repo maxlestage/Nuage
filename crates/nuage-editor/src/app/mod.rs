@@ -7,6 +7,7 @@
 //! [`crate::jobs`]), whose answers are taken at the next frame.
 
 mod apps;
+mod data_entry;
 mod dialogs;
 mod overview;
 mod settings;
@@ -52,11 +53,13 @@ pub struct Prefs {
     pub servers: Vec<SavedServer>,
     /// The size of the text, in percent (100, 125, 150).
     pub text_size: u16,
+    /// The applications whose data were opened, the last one first.
+    pub data: Vec<SavedData>,
 }
 
 impl Default for Prefs {
     fn default() -> Prefs {
-        Prefs { lang: None, theme: Theme::System, servers: Vec::new(), text_size: 100 }
+        Prefs { lang: None, theme: Theme::System, servers: Vec::new(), text_size: 100, data: Vec::new() }
     }
 }
 
@@ -70,6 +73,18 @@ pub struct SavedServer {
     pub token_kept: bool,
     /// Its token was read from this computer's settings file.
     pub local: bool,
+}
+
+/// An application whose data were opened (the data workspace).
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct SavedData {
+    /// The server's address, normalized.
+    pub address: String,
+    /// The application its token opened.
+    pub application: String,
+    /// That token is in the password store.
+    pub token_kept: bool,
 }
 
 /// Light, dark, or as the system.
@@ -729,6 +744,9 @@ pub struct Editor {
     focused: bool,
     /// A bug stopped a frame: the window shows it, instead of its page.
     failure: Option<Failure>,
+    /// The data workspace, when open (it takes the whole window).
+    data: Option<crate::data::ui::Workspace>,
+    data_form: data_entry::DataForm,
 }
 
 impl std::fmt::Debug for Editor {
@@ -786,6 +804,8 @@ impl Editor {
             size_applied: None,
             focused: true,
             failure: None,
+            data: None,
+            data_form: data_entry::DataForm::default(),
         }
     }
 
@@ -831,7 +851,9 @@ impl Editor {
     /// Whether a call for the connected server (to it, or keeping its token)
     /// is still on its way.
     pub fn waiting_for_server(&self) -> bool {
-        !self.keeping.is_empty() || self.session.as_ref().is_some_and(|s| s.busy() || s.loading())
+        self.data_waiting()
+            || !self.keeping.is_empty()
+            || self.session.as_ref().is_some_and(|s| s.busy() || s.loading())
     }
 
     /// Whether the search for a server installed on this computer is over.
@@ -941,6 +963,10 @@ impl Editor {
             egui::Frame::new().fill(p.chrome).inner_margin(inner).stroke(egui::Stroke::new(1.0, p.line))
         };
         egui::Panel::top("top").frame(chrome(egui::Margin::symmetric(16, 8))).show(ui, |ui| self.top_bar(ui, l));
+        if self.data_page(ui, l) {
+            self.dialogs(&ctx, l);
+            return;
+        }
         if self.session.is_some() {
             // Narrower in a small window, so that the page keeps its room.
             let width = if ui.available_width() < 760.0 { 196.0 } else { 236.0 };
@@ -1050,6 +1076,9 @@ impl Editor {
         if !ctx.input(|i| i.viewport().close_requested()) || self.quitting {
             return;
         }
+        if self.data_close_guard(ctx) {
+            return;
+        }
         let Some(session) = &self.session else { return };
         if session.busy() || session.reveal.as_ref().is_some_and(|r| !r.taken()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -1092,7 +1121,8 @@ impl Editor {
     }
 
     fn waiting(&self) -> bool {
-        self.connect.job.is_some()
+        self.data_waiting()
+            || self.connect.job.is_some()
             || self.connect.local_job.is_some()
             || self.vault_job.is_some()
             || !self.keeping.is_empty()
@@ -1118,6 +1148,7 @@ impl Editor {
     /// Takes the answers of the calls that came back.
     fn poll(&mut self, ctx: &egui::Context) {
         let l = self.lang();
+        self.poll_data(ctx, l);
         if let Some(answer) = take(&mut self.vault_job) {
             self.vault_status = Some(answer.unwrap_or_else(|e| Err(e.explain(l))));
         }
@@ -1694,6 +1725,7 @@ impl Editor {
         }
         self.forget_dialogs(ctx, l);
         self.quit_dialog(ctx, l);
+        self.data_quit_dialog(ctx, l);
     }
 }
 

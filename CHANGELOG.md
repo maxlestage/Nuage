@@ -2,6 +2,26 @@
 
 All notable changes to Nuage DB. Versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- **Nuage DB Editor manages an application's data**, as a database tool does, with the
+  application's own token (`NUAGE_TOKEN`), so no management token is needed (a server on Heroku
+  often has none). A card of the start page opens it; the applications opened before reopen in
+  one click, their token in the system's password store. A navigator lists the tables (with
+  their rows) and the branches. A table opens in a tab: its rows page by page (50 to 500),
+  sorted by a click on a column, filtered by a `WHERE`; cells changed in place (double-click, or
+  right-click: edit, set to NULL, copy the value), rows added and deleted; nothing is sent
+  before **Save**, which sends all of it in one transaction (a value that does not fit its
+  column is refused before, naming the column). Its structure (columns, types, keys, defaults,
+  indexes) and its DDL. A SQL editor: Ctrl+Enter, a question before a statement that writes,
+  the last 50 queries, results copied as CSV or JSON. A read-only token browses only. Quitting
+  with changes not saved asks first.
+- **`GET /v1/tables`**: the tables of the application the token opens (of a branch with
+  `Nuage-Branch`), with their columns (type, nullable, primary key, auto-increment, unique,
+  default), their indexes, their rows and bytes. A read-only token reads it.
+
 ## 0.4.11 (2026-11-19)
 
 ### Faster

@@ -931,6 +931,15 @@ bouton que vous pressez, et il dit ce qu'il a fait.
   hébergement.
 - **Outils** : tester le jeton d'une application depuis n'importe où, et générer un jeton
   (comme `nuage genkey`).
+- **Les données d'une application**, comme un outil de base de données, avec son propre jeton
+  (`NUAGE_TOKEN` ; pas de jeton de gestion) : ses tables et ses branches ; les lignes d'une
+  table, page par page, triées d'un clic sur une colonne, filtrées par un `WHERE` ; les cellules
+  modifiées sur place (double-clic, ou clic droit : modifier, mettre à NULL, copier), des lignes
+  ajoutées et supprimées, le tout envoyé en une transaction à **Enregistrer** ; sa structure
+  (colonnes, clés, index) et son DDL ; un éditeur SQL (Ctrl+Entrée, une question avant une
+  requête qui écrit, les dernières requêtes, les résultats copiés en CSV ou JSON). Un jeton en
+  lecture seule ne fait que parcourir. Le jeton est gardé dans le trousseau du système, sous le
+  nom de l'application.
 
 Supprimer une application reste dans la console, derrière sa confirmation tapée. Un serveur de
 0.4.2 à 0.4.6 s'ouvre aussi, pour ses applications et ses jetons ; pour ce qui lui manque (les
@@ -1053,6 +1062,7 @@ HTTPS.
 |---|---|---|
 | `/v1/*` | le protocole de la base, sur la base de l'application qu'ouvre le jeton | `Authorization: Bearer <jeton d'une application>` |
 | `POST /v1/sql` | SQL avec paramètres `?`, lignes en objets JSON (sites, tout langage) | un jeton de l'application ; un jeton en lecture seule ne fait que lire |
+| `GET /v1/tables` | les tables de l'application : colonnes, types, clés, index, lignes (`Nuage-Branch` pour une branche) | un jeton de l'application, en lecture seule compris |
 | `/v1/kv` | le stockage clé-valeur de l'application (voir [Stockage clé-valeur](#stockage-clé-valeur)) | un jeton de l'application ; un jeton en lecture seule lit |
 | `/v1/files` | les fichiers de l'application, par des liens signés vers son bucket (voir [Fichiers](#fichiers)) | un jeton de l'application ; un jeton en lecture seule liste et télécharge |
 | `/api/health` | `{"status":"ok"}` | public |

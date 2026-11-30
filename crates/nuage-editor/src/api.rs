@@ -80,6 +80,9 @@ pub enum Route {
     App,
     /// `/v1/ping`, with an application's token.
     Ping,
+    /// `/v1/tables`, `/v1/sql`, `/v1/branches`: the data of an application,
+    /// with its token (the data workspace).
+    Data,
 }
 
 /// The steps of a connection, as the window shows them.
@@ -825,23 +828,42 @@ impl Server {
         body: Option<Json>,
         token: Option<&Secret>,
     ) -> Result<Json, ApiError> {
+        self.send(route, method, path, body, token, None)
+    }
+
+    /// One call, on the branch `branch` of the application (`None`: its main one).
+    fn send(
+        &self,
+        route: Route,
+        method: Method,
+        path: &str,
+        body: Option<Json>,
+        token: Option<&Secret>,
+        branch: Option<&str>,
+    ) -> Result<Json, ApiError> {
         let url = format!("{}{path}", self.base);
         let lang = self.lang.code();
         let auth = Zeroizing::new(token.map(|t| format!("Bearer {}", t.expose())).unwrap_or_default());
+        let branch = branch.filter(|b| !b.is_empty() && *b != "main").unwrap_or_default();
         let answer = match method {
             Method::Get => {
-                let request = self.agent.get(&url).header("accept-language", lang);
+                let mut request = self.agent.get(&url).header("accept-language", lang);
+                if !branch.is_empty() {
+                    request = request.header("nuage-branch", branch);
+                }
                 if token.is_some() { request.header("authorization", auth.as_str()).call() } else { request.call() }
             }
             Method::Delete => {
                 self.agent.delete(&url).header("accept-language", lang).header("authorization", auth.as_str()).call()
             }
-            Method::Post => self
-                .agent
-                .post(&url)
-                .header("accept-language", lang)
-                .header("authorization", auth.as_str())
-                .send_json(body.unwrap_or_else(|| json!({}))),
+            Method::Post => {
+                let mut request =
+                    self.agent.post(&url).header("accept-language", lang).header("authorization", auth.as_str());
+                if !branch.is_empty() {
+                    request = request.header("nuage-branch", branch);
+                }
+                request.send_json(body.unwrap_or_else(|| json!({})))
+            }
         };
         let mut answer = answer.map_err(|e| self.failed(e, true))?;
         let status = answer.status().as_u16();
@@ -1032,6 +1054,57 @@ impl Server {
 /// answer from the name servers (this computer is offline). std says it
 /// `failed to lookup address information: …` on Unix and macOS; Windows
 /// gives the WSA code (HOST_NOT_FOUND, TRY_AGAIN, NO_RECOVERY, NO_DATA).
+/// The largest answer of the data workspace: a page of rows, a query's result.
+pub const DATA_BODY_LIMIT: u64 = 32 << 20;
+
+impl Server {
+    /// A server opened with an application's token, for its data: answers
+    /// up to [`DATA_BODY_LIMIT`].
+    pub fn for_data(address: &str, token: Secret, lang: Lang, transport: &Transport) -> Result<Server, ApiError> {
+        let mut transport = transport.clone();
+        transport.body_limit = transport.body_limit.max(DATA_BODY_LIMIT);
+        Server::new(address, token, lang, &transport)
+    }
+
+    /// `/v1/tables`: the tables of `branch`, with their columns and indexes.
+    pub fn data_tables(&self, branch: &str) -> Result<Vec<crate::data::TableDesc>, ApiError> {
+        let json = self.send(Route::Data, Method::Get, "/v1/tables", None, Some(&*self.token), Some(branch))?;
+        let tables = json.get("tables").cloned().ok_or_else(|| ApiError::NotNuage(self.base.clone()))?;
+        self.parse(tables)
+    }
+
+    /// `/v1/branches`: the names of the application's branches, `main` first.
+    pub fn data_branches(&self) -> Result<Vec<String>, ApiError> {
+        let json = self.send(Route::Data, Method::Get, "/v1/branches", None, Some(&*self.token), None)?;
+        let mut names: Vec<String> = json
+            .get("branches")
+            .and_then(Json::as_array)
+            .map(|list| list.iter().filter_map(|b| b.get("name")?.as_str().map(str::to_owned)).collect())
+            .unwrap_or_default();
+        names.retain(|n| n != "main");
+        names.sort();
+        names.insert(0, "main".to_owned());
+        Ok(names)
+    }
+
+    /// `/v1/sql` on `branch`: the statements, with their parameters, in one
+    /// transaction (all or nothing); one result per statement.
+    pub fn data_sql(
+        &self,
+        branch: &str,
+        statements: &[(String, Vec<Json>)],
+    ) -> Result<Vec<crate::data::SqlOutcome>, ApiError> {
+        let list: Vec<Json> = statements.iter().map(|(sql, params)| json!({ "sql": sql, "params": params })).collect();
+        let body = json!({ "statements": list, "arrays": true });
+        let json = self.send(Route::Data, Method::Post, "/v1/sql", Some(body), Some(&*self.token), Some(branch))?;
+        let results = match json.get("results") {
+            Some(Json::Array(results)) => results.clone(),
+            _ => vec![json],
+        };
+        results.into_iter().map(|r| self.parse(r)).collect()
+    }
+}
+
 fn lookup_failed(io: &std::io::Error) -> bool {
     if cfg!(windows) {
         matches!(io.raw_os_error(), Some(11001..=11004))
@@ -1063,6 +1136,7 @@ pub fn refusal(route: Route, base: &str, status: u16, json: Option<&Json>, locat
         _ if json.is_none() => ApiError::HostAnswered(status),
         401 => ApiError::TokenRefused,
         403 if route == Route::Settings => ApiError::ReadOnly(message),
+        403 if route == Route::Data => ApiError::Invalid(message),
         403 => ApiError::ManagementOff,
         404 if no_route && route == Route::Apps => ApiError::TooOld,
         404 if no_route => ApiError::Unsupported,

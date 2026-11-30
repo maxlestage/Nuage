@@ -142,6 +142,19 @@ pub struct TableInfo {
     /// The schema of the model that created (or last widened) it, as JSON
     /// (see `memoire_orm::nuage::wire::schema_to_json`).
     pub schema: Json,
+    /// Its indexes, those of the model and those of `CREATE INDEX`.
+    pub indexes: Vec<IndexInfo>,
+}
+
+/// An index of a table ([`TableInfo::indexes`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IndexInfo {
+    /// The name `CREATE INDEX` gave it; `None` for one declared by a model.
+    pub name: Option<String>,
+    /// Its columns, in order.
+    pub columns: Vec<String>,
+    /// Two rows may not have the same values in these columns.
+    pub unique: bool,
 }
 
 /// Nuage DB embedded in the application: the same engine as the server, in
@@ -226,6 +239,12 @@ impl Embedded {
                     bytes: ctx.table_bytes(&meta)?,
                     columns: meta.columns.clone(),
                     schema: meta.schema.clone(),
+                    indexes: meta
+                        .indexes
+                        .iter()
+                        .filter(|i| i.live())
+                        .map(|i| IndexInfo { name: i.name.clone(), columns: i.columns.clone(), unique: i.unique })
+                        .collect(),
                     name,
                 });
             }
