@@ -6,6 +6,26 @@ All notable changes to Nuage DB. Versions follow [Semantic Versioning](https://s
 
 ### Added
 
+- **A data studio in the console, for each database** (`/admin/apps/<name>/tables`), as a
+  database tool does, in plain forms that work on a phone (no JavaScript):
+  - the tables, searched by name, with their rows and size; a **new table** from a form
+    (columns, types, key, required, unique, defaults);
+  - a table's **rows**: a `WHERE` filter, sorted by a click on a column, 25 to 500 a page,
+    rows chosen and **deleted together** (after “I am sure”); exported as **CSV** or **JSON**
+    (the rows the filter keeps, 100,000 at most); opened in the SQL editor;
+  - **one row** in a form typed by its columns (numbers, true/false, JSON, dates, NULL ticked):
+    changed, **duplicated**, deleted, or a new one with the database's key and defaults; a
+    value that does not fit is refused, naming it, and the form keeps what was typed;
+  - its **structure**: a column added, an index made (unique or not) or dropped, the table
+    emptied or dropped behind its typed name;
+  - the **profile** of its columns: filled (with a bar), distinct, smallest, largest, and the
+    five most frequent values in bars;
+  - its **DDL**: the `CREATE TABLE` and `CREATE INDEX` that make it again;
+  - the query tab: `EXPLAIN`, the last 20 queries, the tables to start from, a query given in
+    the link (`?sql=`), its time, the result **exported as CSV**, and **drawn as bars** when it
+    is a label and a number.
+  Every write is SQL with typed parameters, in one transaction, behind the form's CSRF token;
+  a read runs only one statement that changes nothing.
 - **The dashboard shows what a database holds.** A card of `/app` opens on the application's
   **Content**: its tables with their rows (a search field when there are many), then a table's
   rows page by page (50 at a time, in the order of the key), a row whole (tap it: every column,

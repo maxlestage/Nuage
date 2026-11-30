@@ -1053,8 +1053,8 @@ HTTPS.
   **Se connecter** passe par `/admin?next=/fr/app/` et revient au tableau de bord. Avec
   `NUAGE_PUBLIC_STATUS=true`, les visiteurs voient la partie publique. Il s'installe comme une
   application (PWA) et montre le dernier état connu hors ligne.
-- **`/admin`**, la console (en français, anglais et espagnol : la langue du navigateur, ou les liens EN · FR · ES de chaque page) : les applications (des cartes ; en créer une, son jeton s'affiche une fois), puis pour chacune sa vue d'ensemble, ses tables et leurs lignes, ses jetons (nouveau, révocation), ses réglages (description, suppression confirmée par son nom), une console de requêtes (tout
-  SQL, avec confirmation avant les modifications), branches, stockage
+- **`/admin`**, la console (en français, anglais et espagnol : la langue du navigateur, ou les liens EN · FR · ES de chaque page) : les applications (des cartes ; en créer une, son jeton s'affiche une fois), puis pour chacune sa vue d'ensemble, un studio de données (ses tables, cherchées ; les lignes d'une table filtrées par un `WHERE`, triées par une colonne, 25 à 500 par page, choisies et supprimées ensemble ; une ligne modifiée, dupliquée, supprimée ou ajoutée dans un formulaire typé par ses colonnes ; la structure, avec une colonne ajoutée et des index créés ou supprimés ; le profil de chaque colonne : remplies, distinctes, plus petite, plus grande, ses valeurs les plus fréquentes en barres ; le DDL ; des exports CSV et JSON ; une nouvelle table depuis un formulaire ; vidée ou supprimée derrière son nom tapé), ses jetons (nouveau, révocation), ses réglages (description, suppression confirmée par son nom), une console de requêtes (tout
+  SQL, avec confirmation avant les modifications, `EXPLAIN`, les dernières requêtes, un résultat exporté en CSV et dessiné en barres quand c'est un libellé et un nombre), branches, stockage
   et boutons pour un checkpoint, une sauvegarde, une vérification d'intégrité et un
   compactage. Rendue par le serveur, elle fonctionne sans JavaScript, sur téléphone aussi.
   Cookie de session `HttpOnly`, `Secure`, `SameSite=Strict`, jetons CSRF, tentatives de

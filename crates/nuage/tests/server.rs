@@ -4078,3 +4078,265 @@ async fn browse_for_the_dashboard() {
     assert!(res.status >= 400 && res.status < 500, "{}: {}", res.status, res.body);
     assert_eq!(http(addr, "GET", "/api/browse", &[("authorization", &a)], "").await.status, 404);
 }
+
+/// The console's data studio: tables, rows (filter, order, pages), one row
+/// changed, added, duplicated and deleted, rows deleted together, a column,
+/// an index, the profile, the DDL, the exports, a table made, emptied and
+/// dropped; the query tab's history, EXPLAIN, export and chart.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn console_studio() {
+    let server = Server::new(engine("studio"), options());
+    let running = server.listen("127.0.0.1:0").await.unwrap();
+    let addr = running.local_addr();
+    let sql = |q: &str| serde_json::json!({ "sql": q }).to_string();
+    let values: Vec<String> =
+        (1..=60).map(|i| format!("('item {i}', {i}.5, {})", if i % 2 == 0 { "true" } else { "false" })).collect();
+    for q in [
+        "CREATE TABLE items (id BIGSERIAL PRIMARY KEY, label TEXT NOT NULL, price DOUBLE PRECISION, active BOOLEAN NOT NULL DEFAULT true, meta JSONB, at TIMESTAMPTZ)".to_owned(),
+        format!("INSERT INTO items (label, price, active) VALUES {}", values.join(", ")),
+    ] {
+        let res = http(addr, "POST", "/v1/sql", &[("authorization", "Bearer t0ken")], &sql(&q)).await;
+        assert_eq!(res.status, 200, "{q}: {}", res.body);
+    }
+    let count = |q: &'static str| async move {
+        let res = http(
+            addr,
+            "POST",
+            "/v1/sql",
+            &[("authorization", "Bearer t0ken")],
+            &serde_json::json!({ "sql": q }).to_string(),
+        )
+        .await;
+        let body: serde_json::Value = serde_json::from_str(&res.body).unwrap();
+        body["rows"][0].as_object().unwrap_or_else(|| panic!("{q}: {body}")).values().next().unwrap().clone()
+    };
+    let mut c = Console { addr, cookies: HashMap::new() };
+    let login = c.request("GET", "/admin/login", &[]).await;
+    c.request("POST", "/admin/login", &[("csrf", &csrf(&login.body)), ("password", "correct horse")]).await;
+    let base = "/admin/apps/nuage/tables";
+
+    // The tables, searched.
+    let list = c.request("GET", base, &[]).await;
+    assert_eq!(list.status, 200);
+    assert!(list.body.contains(r#"href="/admin/apps/nuage/tables/items""#) && list.body.contains("New table"));
+    assert!(c.request("GET", &format!("{base}?q=zzz"), &[]).await.body.contains("No table matches."));
+
+    // The rows: a page, a filter, an order, a size; a filter that writes is refused.
+    let rows = c.request("GET", &format!("{base}/items"), &[]).await;
+    assert!(rows.body.contains("item 1<") && rows.body.contains("Page 1 of 2") && !rows.body.contains("item 51<"));
+    let filtered = c.request("GET", &format!("{base}/items?where=price%20%3E%2055&order=price&dir=desc"), &[]).await;
+    assert!(filtered.body.contains("Page 1 of 1") && filtered.body.contains("rows 1–6 of 6"), "{}", filtered.body);
+    let first = filtered.body.find("item 60<").unwrap();
+    assert!(first < filtered.body.find("item 56<").unwrap(), "sorted, the largest first");
+    let all = c.request("GET", &format!("{base}/items?size=100"), &[]).await;
+    assert!(all.body.contains("item 60<"));
+    let refused = c.request("GET", &format!("{base}/items?where=1%3D1%3B%20DELETE%20FROM%20items"), &[]).await;
+    assert!(refused.body.contains("The filter was refused"), "{}", refused.body);
+    assert_eq!(count("SELECT count(*) FROM items").await, 60);
+
+    // One row, changed: typed values, NULL, a JSON; the key stays.
+    let row = c.request("GET", &format!("{base}/items/row?key=3"), &[]).await;
+    assert!(row.body.contains(r#"value="item 3""#), "{}", row.body);
+    let token = csrf(&row.body);
+    let save = [
+        ("csrf", token.as_str()),
+        ("key", "3"),
+        ("c0", "3"),
+        ("c1", "three"),
+        ("c2", "9.25"),
+        ("c3", "false"),
+        ("c4", r#"{"a": [1, 2]}"#),
+        ("c5", "2026-11-30 21:30:00"),
+    ];
+    let res = c.request("POST", &format!("{base}/items/row"), &save).await;
+    assert_eq!(
+        res.status,
+        303,
+        "{}",
+        res.body.split("msg bad\">").nth(1).unwrap_or(&res.body).split('<').next().unwrap()
+    );
+    assert_eq!(
+        (res.status, res.headers["location"].to_str().unwrap()),
+        (303, "/admin/apps/nuage/tables/items/row?key=3&ok=saved"),
+        "{}",
+        res.body
+    );
+    assert_eq!(count("SELECT label FROM items WHERE id = 3").await, "three");
+    assert_eq!(count("SELECT price FROM items WHERE id = 3").await, 9.25);
+    assert_eq!(count("SELECT active FROM items WHERE id = 3").await, false);
+    assert_eq!(count("SELECT meta FROM items WHERE id = 3").await, serde_json::json!({"a": [1, 2]}));
+    assert!(
+        c.request("GET", "/admin/apps/nuage/tables/items/row?key=3&ok=saved", &[]).await.body.contains("Row saved.")
+    );
+    // NULL ticked; a value that does not fit is refused, and the form keeps what was typed.
+    let mut nulled = save.to_vec();
+    nulled.push(("n2", "on"));
+    c.request("POST", &format!("{base}/items/row"), &nulled).await;
+    assert_eq!(count("SELECT price FROM items WHERE id = 3").await, serde_json::Value::Null);
+    let mut wrong = save.to_vec();
+    wrong[4] = ("c2", "not a number");
+    let res = c.request("POST", &format!("{base}/items/row"), &wrong).await;
+    assert_eq!(res.status, 400);
+    assert!(res.body.contains(r#"value="not a number""#), "{}", res.body);
+    // A required column left empty.
+    let res = c
+        .request("POST", &format!("{base}/items/row"), &[("csrf", &token), ("key", "3"), ("c1", ""), ("c3", "")])
+        .await;
+    assert_eq!(res.status, 400, "active is required: {}", res.body);
+
+    // A new row: the key and the defaults from the database.
+    let res =
+        c.request("POST", &format!("{base}/items/row"), &[("csrf", &token), ("c1", "new one"), ("c2", "1")]).await;
+    assert_eq!(res.status, 303, "{}", res.body);
+    assert!(res.headers["location"].to_str().unwrap().ends_with("/items/row?key=61&ok=inserted"));
+    assert_eq!(count("SELECT active FROM items WHERE id = 61").await, true);
+    // Duplicated: the form of a copy, without its key.
+    let copy = c.request("GET", &format!("{base}/items/row?copy=61"), &[]).await;
+    assert!(copy.body.contains(r#"value="new one""#) && copy.body.contains(r#"name="key" value="""#));
+
+    // Rows deleted together, only once “I am sure” is ticked.
+    let pick = [("csrf", token.as_str()), ("k0", "1"), ("k1", "2"), ("back", "view=data&page=0")];
+    assert_eq!(c.request("POST", &format!("{base}/items/rows/delete"), &pick).await.status, 400);
+    let mut sure = pick.to_vec();
+    sure.push(("confirm", "yes"));
+    let res = c.request("POST", &format!("{base}/items/rows/delete"), &sure).await;
+    assert_eq!(
+        res.headers["location"].to_str().unwrap(),
+        "/admin/apps/nuage/tables/items?view=data&page=0&ok=deleted&n=2"
+    );
+    assert_eq!(count("SELECT count(*) FROM items").await, 59);
+
+    // The structure: a column, an index made then dropped.
+    let res = c
+        .request(
+            "POST",
+            &format!("{base}/items/column"),
+            &[("csrf", &token), ("name", "stock"), ("type", "INTEGER"), ("required", "on"), ("default", "0")],
+        )
+        .await;
+    assert_eq!(res.status, 303, "{}", res.body);
+    assert_eq!(count("SELECT stock FROM items WHERE id = 5").await, 0);
+    let res = c
+        .request(
+            "POST",
+            &format!("{base}/items/index"),
+            &[("csrf", &token), ("name", "items_price"), ("col2", "price")],
+        )
+        .await;
+    assert_eq!(res.status, 303, "{}", res.body);
+    let structure = c.request("GET", &format!("{base}/items?view=structure"), &[]).await;
+    assert!(structure.body.contains("stock") && structure.body.contains("items_price"));
+    let ddl = c.request("GET", &format!("{base}/items?view=ddl"), &[]).await;
+    assert!(
+        ddl.body.contains("CREATE TABLE &quot;items&quot;")
+            && ddl.body.contains("CREATE INDEX &quot;items_price&quot;"),
+        "{}",
+        ddl.body
+    );
+    let res =
+        c.request("POST", &format!("{base}/items/index/drop"), &[("csrf", &token), ("name", "items_price")]).await;
+    assert_eq!(res.status, 303, "{}", res.body);
+    assert!(!c.request("GET", &format!("{base}/items?view=ddl"), &[]).await.body.contains("items_price"));
+
+    // The profile: filled, distinct, bars of the most frequent values.
+    let profile = c.request("GET", &format!("{base}/items?view=profile"), &[]).await;
+    assert_eq!(profile.status, 200);
+    assert!(profile.body.contains("Distinct") && profile.body.contains(r#"class="bars""#), "{}", profile.body);
+
+    // The exports: CSV and JSON, of the rows the filter keeps.
+    let csv = c.request("GET", &format!("{base}/items/export?where=id%20%3C%206&format=csv"), &[]).await;
+    assert_eq!(csv.headers["content-type"], "text/csv; charset=utf-8");
+    assert!(csv.headers["content-disposition"].to_str().unwrap().contains("items.csv"));
+    assert!(
+        csv.body.starts_with("id,label,price,active,meta,at,stock\r\n3,three,") && csv.body.lines().count() == 4,
+        "{}",
+        csv.body
+    );
+    let json = c.request("GET", &format!("{base}/items/export?where=id%20%3D%204&format=json"), &[]).await;
+    let list: serde_json::Value = serde_json::from_str(&json.body).unwrap();
+    assert_eq!(list[0]["label"], "item 4");
+
+    // A new table, from the form; emptied, then dropped behind its typed name.
+    let res = c
+        .request(
+            "POST",
+            &format!("{base}/new"),
+            &[
+                ("csrf", &token),
+                ("table", "notes"),
+                ("name0", "id"),
+                ("type0", "BIGSERIAL"),
+                ("pk", "0"),
+                ("name1", "body"),
+                ("type1", "TEXT"),
+                ("req1", "on"),
+            ],
+        )
+        .await;
+    assert_eq!(
+        (res.status, res.headers["location"].to_str().unwrap()),
+        (303, "/admin/apps/nuage/tables/notes?view=structure&ok=created"),
+        "{}",
+        res.body
+    );
+    c.request("POST", &format!("{base}/notes/row"), &[("csrf", &token), ("c1", "hello")]).await;
+    assert_eq!(count("SELECT count(*) FROM notes").await, 1);
+    let res = c.request("POST", &format!("{base}/notes/empty"), &[("csrf", &token), ("confirm", "nope")]).await;
+    assert_eq!(res.status, 400);
+    assert_eq!(count("SELECT count(*) FROM notes").await, 1);
+    c.request("POST", &format!("{base}/notes/empty"), &[("csrf", &token), ("confirm", "notes")]).await;
+    assert_eq!(count("SELECT count(*) FROM notes").await, 0);
+    let res = c.request("POST", &format!("{base}/notes/drop"), &[("csrf", &token), ("confirm", "notes")]).await;
+    assert_eq!(res.headers["location"].to_str().unwrap(), "/admin/apps/nuage/tables?ok=dropped&table=notes");
+    assert!(
+        c.request("GET", "/admin/apps/nuage/tables?ok=dropped&table=notes", &[])
+            .await
+            .body
+            .contains("Table notes dropped.")
+    );
+    // Without the form's token, nothing.
+    assert_eq!(c.request("POST", &format!("{base}/items/drop"), &[("confirm", "items")]).await.status, 403);
+
+    // The query tab: a chart of a label and a number, EXPLAIN, the history, an export.
+    let q = "SELECT active, count(*) AS n FROM items GROUP BY active";
+    let res = c.request("POST", "/admin/apps/nuage/query", &[("csrf", &token), ("sql", q)]).await;
+    assert!(res.body.contains("Chart: n by active") && res.body.contains("Export as CSV"), "{}", res.body);
+    let res = c
+        .request(
+            "POST",
+            "/admin/apps/nuage/query",
+            &[("csrf", &token), ("sql", "SELECT * FROM items WHERE id = 4"), ("action", "explain")],
+        )
+        .await;
+    assert_eq!(res.status, 200, "{}", res.body);
+    let page = c.request("GET", "/admin/apps/nuage/query", &[]).await;
+    assert!(page.body.contains("Last queries") && page.body.contains("GROUP BY active"));
+    let prefilled = c.request("GET", "/admin/apps/nuage/query?sql=SELECT%201", &[]).await;
+    assert!(prefilled.body.contains(">SELECT 1</textarea>"));
+    let csv = c.request("POST", "/admin/apps/nuage/query/export", &[("csrf", &token), ("sql", q)]).await;
+    assert!(csv.body.starts_with("active,n\r\n"), "{}", csv.body);
+    let csv =
+        c.request("POST", "/admin/apps/nuage/query/export", &[("csrf", &token), ("sql", "DELETE FROM items")]).await;
+    assert_eq!(csv.status, 400, "an export only reads");
+    assert_eq!(count("SELECT count(*) FROM items").await, 59);
+
+    // In French and Spanish, every text is translated (debug builds stop on one that is not).
+    for lang in ["fr", "es"] {
+        c.request("GET", &format!("/admin/apps/nuage?lang={lang}"), &[]).await;
+        for path in [
+            base.to_owned(),
+            format!("{base}/new"),
+            format!("{base}/items"),
+            format!("{base}/items?view=structure"),
+            format!("{base}/items?view=profile"),
+            format!("{base}/items?view=ddl"),
+            format!("{base}/items/row?key=4"),
+            format!("{base}/items/row"),
+            format!("{base}/items?ok=deleted&n=2"),
+        ] {
+            assert_eq!(c.request("GET", &path, &[]).await.status, 200, "{lang} {path}");
+        }
+        let res = c.request("POST", "/admin/apps/nuage/query", &[("csrf", &token), ("sql", q)]).await;
+        assert_eq!(res.status, 200);
+    }
+}
