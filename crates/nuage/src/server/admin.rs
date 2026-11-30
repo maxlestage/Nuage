@@ -22,8 +22,7 @@ use std::time::{Duration, Instant};
 use hyper::body::Incoming;
 use hyper::header::{self, HeaderMap, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
-use memoire_orm::ast::SelectAst;
-use memoire_orm::{Error, Order, Query, TableSchema, Value};
+use memoire_orm::{Error, TableSchema, Value};
 
 use super::apps::App;
 use super::i18n::{Lang, t, tf};
@@ -34,6 +33,8 @@ use crate::engine::MAIN;
 
 #[path = "admin_settings.rs"]
 mod settings_page;
+#[path = "admin_studio.rs"]
+mod studio;
 
 const SESSION_COOKIE: &str = "nuage_session";
 const LOGIN_COOKIE: &str = "nuage_login";
@@ -45,7 +46,6 @@ const SESSION_TTL: Duration = Duration::from_secs(12 * 3600);
 const FAILURE_WINDOW: Duration = Duration::from_secs(15 * 60);
 const MAX_FAILURES_PER_ADDRESS: usize = 5;
 const MAX_FAILURES: usize = 30;
-const PAGE_ROWS: u64 = 50;
 
 struct Session {
     expires: Instant,
@@ -276,10 +276,11 @@ fn page(l: Lang, here: &str, title: &str, csrf: Option<&str>, body: &str) -> Str
     format!(
         r##"<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0e1427" media="(prefers-color-scheme: dark)"><title>{} · Nuage DB</title><style>{STYLE}</style></head>
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0e1427" media="(prefers-color-scheme: dark)"><title>{} · Nuage DB</title><style>{STYLE}{studio_css}</style></head>
 <body><header><strong>Nuage DB</strong>{nav}</header><main>{body}</main></body></html>"##,
         esc(title),
-        lang = l.code()
+        lang = l.code(),
+        studio_css = studio::CSS,
     )
 }
 
@@ -658,14 +659,18 @@ async fn route_inner(state: &Arc<State>, req: Request<Incoming>, peer: SocketAdd
     let origin = origin_of(req.headers());
     let cx = Cx { l, secure, csrf: csrf.clone(), here: path.clone() };
     if method == Method::POST {
-        let body = match body_of(state, req, FORM_BYTES).await {
+        // An import of CSV: a larger form, sent as multipart/form-data (a file).
+        let limit = if path.ends_with("/import") { studio::IMPORT_BYTES } else { FORM_BYTES };
+        let content_type =
+            req.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
+        let body = match body_of(state, req, limit).await {
             Ok(body) => body,
             Err(e) => {
                 let says = if form_status(&e) == 413 { "This form is too large." } else { "Invalid request." };
                 return html(form_status(&e), cx.page(t(l, "Error"), &format!("<p>{}</p>", t(l, says))));
             }
         };
-        let form = parse_form(&body.bytes);
+        let form = studio::multipart(&content_type, &body.bytes).unwrap_or_else(|| parse_form(&body.bytes));
         drop(body);
         if !form.get("csrf").is_some_and(|c| same_secret(c.as_bytes(), csrf.as_bytes())) {
             return html(
@@ -684,9 +689,9 @@ async fn route_inner(state: &Arc<State>, req: Request<Incoming>, peer: SocketAdd
     }
 
     let state2 = state.clone();
-    let page_no = query_param(&req, "page").and_then(|p| p.parse().ok()).unwrap_or(0u64);
+    let query = parse_form(req.uri().query().unwrap_or_default().as_bytes());
     let cx2 = cx.clone();
-    tokio::task::spawn_blocking(move || get(&state2, &path, &cx2, page_no, &origin))
+    tokio::task::spawn_blocking(move || get(&state2, &path, &cx2, &query, &origin))
         .await
         .unwrap_or_else(|e| html(500, cx.page(t(l, "Error"), &format!("<p>{}</p>", esc(&e.to_string())))))
 }
@@ -1217,70 +1222,6 @@ fn app_overview(state: &State, cx: &Cx, app: &App, origin: &str) -> String {
     body
 }
 
-fn tables_body(cx: &Cx, app: &App) -> Result<String, Error> {
-    let l = cx.l;
-    let db = Embedded::from_engine(app.engine.clone());
-    let tables = db.tables()?;
-    let base = app_base(&app.name);
-    let rows: Vec<Vec<Value>> = tables
-        .iter()
-        .map(|t| {
-            vec![
-                Value::Text(t.name.clone()),
-                Value::I64(t.rows),
-                Value::Text(bytes(l, t.bytes as u64)),
-                Value::Text(t.columns.join(", ")),
-            ]
-        })
-        .collect();
-    let headers: Vec<String> = ["Table", "Rows", "Size", "Columns"].iter().map(|h| cx.t(h).to_owned()).collect();
-    let mut body = table_html(l, &headers, &rows);
-    body.push_str("<p>");
-    for t in &tables {
-        let _ = write!(
-            body,
-            r#"<a href="{base}/tables/{0}">{1}</a> · "#,
-            esc(&t.name),
-            esc(&cx.tf("Browse {}", &[&t.name]))
-        );
-    }
-    body.push_str("</p>");
-    Ok(body)
-}
-
-fn rows_body(state: &State, cx: &Cx, app: &App, name: &str, page_no: u64) -> Result<String, Error> {
-    let db = Embedded::from_engine(app.engine.clone());
-    let schema = schema_of(state, &db, name)?;
-    let pk = &schema.columns[schema.primary_key];
-    let mut select = SelectAst::new(schema);
-    select.order = vec![Order {
-        expr: memoire_orm::Expr::Column(memoire_orm::ColumnRef {
-            table: schema.name,
-            name: pk.name,
-            index: schema.primary_key,
-            kind: pk.kind,
-        }),
-        desc: false,
-        nulls: None,
-    }];
-    select.limit = Some(PAGE_ROWS);
-    select.offset = Some(page_no * PAGE_ROWS);
-    let rows = db.fetch_rows(Query::Select(&select))?;
-    let headers: Vec<String> = schema.columns.iter().map(|c| c.name.to_owned()).collect();
-    let mut body = format!("<h2>{}</h2>", esc(name));
-    body.push_str(&table_html(cx.l, &headers, &rows));
-    body.push_str("<p>");
-    if page_no > 0 {
-        let _ = write!(body, r#"<a href="?page={}">← {}</a> "#, page_no - 1, cx.t("Previous"));
-    }
-    let _ = write!(body, "{} ", cx.tf("Page {}", &[&(page_no + 1)]));
-    if rows.len() as u64 == PAGE_ROWS {
-        let _ = write!(body, r#"<a href="?page={}">{} →</a>"#, page_no + 1, cx.t("Next"));
-    }
-    body.push_str("</p>");
-    Ok(body)
-}
-
 fn server_body(state: &State, cx: &Cx) -> String {
     let l = cx.l;
     let engine = &state.engine;
@@ -1377,7 +1318,7 @@ fn not_found(cx: &Cx, what: &'static str) -> Response<HttpBody> {
     html(404, cx.page(cx.t("Not found"), &format!("<h1>{}</h1>", cx.t(what))))
 }
 
-fn get(state: &State, path: &str, cx: &Cx, page_no: u64, origin: &str) -> Response<HttpBody> {
+fn get(state: &State, path: &str, cx: &Cx, query: &HashMap<String, String>, origin: &str) -> Response<HttpBody> {
     match path {
         "/admin" | "/admin/apps" => return html(200, cx.page(cx.t("Applications"), &apps_body(state, cx, None))),
         "/admin/server" => return html(200, cx.page(cx.t("Server"), &server_body(state, cx))),
@@ -1391,13 +1332,15 @@ fn get(state: &State, path: &str, cx: &Cx, page_no: u64, origin: &str) -> Respon
         }
         return not_found(cx, "No such application");
     };
+    if sub == "/tables" || sub.starts_with("/tables/") {
+        return studio::get(state, cx, &app, &sub["/tables".len()..], query);
+    }
     let (tab, title, body): (&str, &str, Result<String, Error>) = match sub {
         "" => ("", "Overview", Ok(app_overview(state, cx, &app, origin))),
-        "/tables" => ("/tables", "Tables", tables_body(cx, &app)),
-        t if t.starts_with("/tables/") => {
-            ("/tables", "Rows", rows_body(state, cx, &app, &t["/tables/".len()..], page_no))
+        "/query" => {
+            let sql = query.get("sql").cloned().unwrap_or_default();
+            ("/query", "Query", Ok(query_form(cx, &app, &sql, None)))
         }
-        "/query" => ("/query", "Query", Ok(query_form(cx, &app, "", None))),
         "/branches" => ("/branches", "Branches", Ok(branches_body(cx, &app, None))),
         "/storage" => ("/storage", "Storage", Ok(storage_body(cx, &app, None))),
         "/tokens" => ("/tokens", "Tokens", Ok(tokens_body(state, cx, &app, None))),
@@ -1414,16 +1357,17 @@ fn query_form(cx: &Cx, app: &App, sql: &str, extra: Option<&str>) -> String {
     format!(
         r#"<form method="post" action="{}/query">{}
 <textarea name="sql" spellcheck="false" placeholder="SELECT * FROM users WHERE age >= 18 ORDER BY name LIMIT 20">{}</textarea>
-<p class="row"><button>{}</button></p></form>
-<p class="muted">{}</p>{}"#,
+<p class="row actions"><button>{}</button><button name="action" value="explain" class="ghost-btn">EXPLAIN</button></p></form>
+{}{}<p class="muted">{}</p>"#,
         app_base(&app.name),
         cx.field(),
         esc(sql),
         cx.t("Run"),
+        extra.unwrap_or_default(),
+        studio::query_aside(cx, app),
         cx.t(
             "SQL: SELECT with joins, subqueries, GROUP BY, UNION, functions; INSERT (ON CONFLICT, RETURNING), UPDATE, DELETE; CREATE TABLE, CREATE INDEX, ALTER TABLE ADD COLUMN, DROP. Several statements separated by <code>;</code> run in one transaction. Changes ask for a confirmation first. Websites send the same SQL to <code>POST /v1/sql</code>."
         ),
-        extra.unwrap_or_default()
     )
 }
 
@@ -1782,11 +1726,23 @@ fn post_now(state: &State, path: &str, form: &HashMap<String, String>, cx: &Cx, 
         return html(200, list.page(cx.t("Applications"), &apps_body(state, &list, Some(msg))));
     }
     let Some(app) = state.apps.get(&name) else { return not_found(cx, "No such application") };
+    if sub == "/tables" || sub.starts_with("/tables/") {
+        return studio::post(state, cx, &app, &sub["/tables".len()..], form);
+    }
+    if sub == "/query/export" {
+        return studio::export_query(state, &app, &field("sql"));
+    }
     let engine = &app.engine;
     let (sql, confirmed, branch, from) = (field("sql"), field("confirm") == "yes", field("name"), field("from"));
     match sub {
         "/query" => {
-            let result = run_console_sql(state, cx, &app, &sql, confirmed);
+            studio::remember(&app.name, &sql);
+            let run = if field("action") == "explain" && !sql.trim().to_ascii_uppercase().starts_with("EXPLAIN") {
+                format!("EXPLAIN {}", sql.trim())
+            } else {
+                sql.clone()
+            };
+            let result = run_console_sql(state, cx, &app, &run, confirmed);
             let (status, extra) = match result {
                 Ok(extra) => (200, extra),
                 Err(e) => (400, note(false, &e.to_string())),
@@ -1911,15 +1867,18 @@ fn run_console_sql(state: &State, cx: &Cx, app: &App, sql: &str, confirmed: bool
             base = app_base(&app.name),
         ));
     }
+    let started = Instant::now();
     let results = crate::sql::run(&app.engine, MAIN, &state.schemas, &batch, true)?;
+    let single = results.iter().flatten().count() == 1;
     let mut out = String::new();
     for r in results.iter().flatten() {
         if r.returns_rows {
             let _ = write!(
                 out,
-                "<p class=\"muted\">{}</p>{}",
+                "<p class=\"muted\">{}</p>{}{}",
                 cx.tf("{} row(s).", &[&r.rows.len()]),
-                table_html(cx.l, &r.columns, &r.rows)
+                table_html(cx.l, &r.columns, &r.rows),
+                if single && !writes { studio::after_rows(cx, app, sql, r, started) } else { String::new() }
             );
         } else {
             out.push_str(&note(true, &cx.tf("Done: {} row(s) affected.", &[&r.rows_affected])));
