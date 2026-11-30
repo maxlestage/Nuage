@@ -7,6 +7,7 @@
 //! | `POST /v1/sql` | SQL with `?` parameters, rows as JSON objects: for websites in any language | the same; a read-only token reads only |
 //! | port `NUAGE_PG_PORT` | the PostgreSQL protocol ([`Server::listen_pg`]): every language's PostgreSQL driver | a token of an application as the password |
 //! | `GET /v1/ping` | "does my connection work?": the application the token opens, its access, branch and tables | a token of an application |
+//! | `GET /v1/tables` | the tables of the application and branch: columns (type, keys, default) and indexes, for database tools | a token of an application |
 //! | `GET /v1/openapi.json` | the OpenAPI description of `/v1/sql`, for code generators of every language | public |
 //!
 //! Websites: a page calls `/v1` from the browser when its origin is one of
@@ -1659,6 +1660,42 @@ async fn handle(state: Arc<State>, req: Request<Incoming>, peer: SocketAddr) -> 
     res
 }
 
+/// One table for `GET /v1/tables`: its stored columns, in their order, with
+/// what the table's schema says of each (type, keys, default), and its indexes.
+fn table_json(t: &crate::TableInfo) -> Json {
+    let declared = t.schema.get("columns").and_then(Json::as_array).cloned().unwrap_or_default();
+    let flag = |c: Option<&Json>, key: &str| c.and_then(|c| c.get(key)).and_then(Json::as_bool).unwrap_or(false);
+    let columns: Vec<Json> = t
+        .columns
+        .iter()
+        .map(|name| {
+            let c = declared.iter().find(|c| c.get("name").and_then(Json::as_str) == Some(name.as_str()));
+            json!({
+                "name": name,
+                "type": c.and_then(|c| c.get("kind")).and_then(Json::as_str).unwrap_or("text"),
+                "nullable": c.and_then(|c| c.get("nullable")).and_then(Json::as_bool).unwrap_or(true),
+                "primaryKey": flag(c, "primaryKey"),
+                "autoIncrement": flag(c, "autoIncrement"),
+                "unique": flag(c, "unique"),
+                "default": c.and_then(|c| c.get("default")).cloned().unwrap_or(Json::Null),
+            })
+        })
+        .collect();
+    let primary_key = columns
+        .iter()
+        .find(|c| c.get("primaryKey").and_then(Json::as_bool) == Some(true))
+        .and_then(|c| c.get("name").cloned())
+        .unwrap_or(Json::Null);
+    json!({
+        "name": t.name,
+        "rows": t.rows,
+        "bytes": t.bytes,
+        "primaryKey": primary_key,
+        "columns": columns,
+        "indexes": t.indexes.iter().map(|i| json!({ "name": i.name, "columns": i.columns, "unique": i.unique })).collect::<Vec<_>>(),
+    })
+}
+
 /// The OpenAPI description of `/v1/sql` and `/api/*` (`openapi.json`).
 const OPENAPI: &str = include_str!("../../openapi.json");
 
@@ -1948,6 +1985,18 @@ async fn app_protocol(
                     "tables": tables,
                 }),
             ))
+        }
+        // The tables of the application and branch the token opens, as a
+        // database tool shows them: columns with their types and keys, indexes.
+        (Method::GET, ["tables"]) => {
+            let (engine, at) = (engine.clone(), branch.clone());
+            let list = unblocked(move || -> Result<Vec<Json>> {
+                check_branch(&engine, &at)?;
+                let db = Embedded::from_engine(engine).on_branch(&at)?;
+                Ok(db.tables()?.iter().map(table_json).collect())
+            })
+            .await??;
+            Ok(json_response(200, &json!({ "branch": branch, "tables": list })))
         }
         (Method::GET, ["info"]) => Ok(json_response(
             200,

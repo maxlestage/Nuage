@@ -3953,3 +3953,67 @@ fn the_stop_sends_to_the_second_while_the_first_hangs() {
         let _ = std::fs::remove_dir_all(&d);
     }
 }
+
+/// `GET /v1/tables` : les tables du jeton, comme un outil de base de données
+/// les montre (colonnes typées, clé, index), sur la branche demandée.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tables_described() {
+    let server = Server::new(engine("tables"), options());
+    let running = server.listen("127.0.0.1:0").await.unwrap();
+    let addr = running.local_addr();
+    let (_, write) = server.create_app("shop", "").unwrap();
+    let read = server.new_app_read_token("shop").unwrap();
+    let (w, r) = (format!("Bearer {write}"), format!("Bearer {read}"));
+    let json = |body: &str| serde_json::from_str::<serde_json::Value>(body).unwrap();
+    let sql = |q: &str| serde_json::json!({ "sql": q }).to_string();
+    for q in [
+        "CREATE TABLE items (id BIGSERIAL PRIMARY KEY, sku TEXT NOT NULL UNIQUE, price DOUBLE PRECISION DEFAULT 0, note TEXT)",
+        "CREATE INDEX items_price ON items (price)",
+        "INSERT INTO items (sku, price) VALUES ('a', 1.5), ('b', 2)",
+    ] {
+        let res = http(addr, "POST", "/v1/sql", &[("authorization", &w)], &sql(q)).await;
+        assert_eq!(res.status, 200, "{q}: {}", res.body);
+    }
+    // Un jeton en lecture seule décrit aussi les tables.
+    let res = http(addr, "GET", "/v1/tables", &[("authorization", &r)], "").await;
+    assert_eq!(res.status, 200, "{}", res.body);
+    let body = json(&res.body);
+    assert_eq!(body["branch"], "main");
+    let items = &body["tables"][0];
+    assert_eq!((items["name"].as_str(), items["rows"].as_i64()), (Some("items"), Some(2)));
+    assert_eq!(items["primaryKey"], "id");
+    let col = |n: &str| items["columns"].as_array().unwrap().iter().find(|c| c["name"] == n).unwrap().clone();
+    assert_eq!(col("id")["type"], "bigint");
+    assert_eq!((col("id")["primaryKey"].as_bool(), col("id")["autoIncrement"].as_bool()), (Some(true), Some(true)));
+    assert_eq!((col("sku")["type"].as_str(), col("sku")["nullable"].as_bool()), (Some("text"), Some(false)));
+    assert_eq!(col("sku")["unique"], true);
+    assert_eq!(col("price")["type"], "double");
+    let names: Vec<_> = items["columns"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["id", "sku", "price", "note"], "l'ordre des colonnes");
+    let indexes = items["indexes"].as_array().unwrap();
+    assert!(
+        indexes.iter().any(|i| i["name"] == "items_price" && i["columns"] == serde_json::json!(["price"])),
+        "{indexes:?}"
+    );
+    assert!(indexes.iter().any(|i| i["unique"] == true && i["columns"] == serde_json::json!(["sku"])), "{indexes:?}");
+    // Sur une branche : ses propres tables.
+    let res = http(addr, "POST", "/v1/branches", &[("authorization", &w)], r#"{"name":"essai"}"#).await;
+    assert_eq!(res.status, 201, "{}", res.body);
+    let res = http(
+        addr,
+        "POST",
+        "/v1/sql",
+        &[("authorization", &w), ("nuage-branch", "essai")],
+        &sql("CREATE TABLE brouillon (id INT PRIMARY KEY)"),
+    )
+    .await;
+    assert_eq!(res.status, 200, "{}", res.body);
+    let res = http(addr, "GET", "/v1/tables", &[("authorization", &w), ("nuage-branch", "essai")], "").await;
+    let body = json(&res.body);
+    assert_eq!(body["branch"], "essai");
+    assert_eq!(body["tables"].as_array().unwrap().len(), 2);
+    let res = http(addr, "GET", "/v1/tables", &[("authorization", &w)], "").await;
+    assert_eq!(json(&res.body)["tables"].as_array().unwrap().len(), 1, "la branche principale n'a pas bougé");
+    // Sans jeton : refusé.
+    assert_eq!(http(addr, "GET", "/v1/tables", &[], "").await.status, 401);
+}

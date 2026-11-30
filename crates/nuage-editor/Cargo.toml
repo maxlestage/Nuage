@@ -21,6 +21,8 @@ path = "src/main.rs"
 # readers, and the tests drive the window through it; clipboard: the Copy buttons; links: the
 # console opens in the browser; persistence: the language, the theme and the last address.
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "persistence", "wayland", "x11"] }
+# The data workspace's grids: resizable columns, rows drawn only when seen.
+egui_extras = { version = "0.37", default-features = false }
 # rustls and webpki-roots: the same trust as `nuage check`. Its cryptography is aws-lc-rs,
 # whose key exchange X25519MLKEM768 (X25519 and ML-KEM-768, FIPS 203) keeps the management
 # token safe from quantum computers on the way; it is offered first (api.rs).

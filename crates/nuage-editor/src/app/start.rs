@@ -64,6 +64,8 @@ impl Editor {
         self.elsewhere(ui, &ctx, l);
         self.servers_used(ui, &ctx, l);
         ui.add_space(10.0);
+        self.data_card(ui, &ctx, l);
+        ui.add_space(10.0);
         no_server_yet(ui, l);
         ui.add_space(12.0);
         help(

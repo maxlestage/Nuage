@@ -875,6 +875,13 @@ changes nothing by itself: every change is a button you press, and it says what 
   its figures. What the server read at startup (ports, keys, where backups go) is shown, never
   changed, with where it changes on that host.
 - **Tools**: test an application's token from anywhere, and generate a token (as `nuage genkey`).
+- **The data of an application**, as a database tool does, with its own token (`NUAGE_TOKEN`; no
+  management token): its tables and branches; a table's rows, page by page, sorted by a click on
+  a column, filtered by a `WHERE`; cells changed in place (double-click, or right-click: edit,
+  set to NULL, copy), rows added and deleted, all sent in one transaction on **Save**; its
+  structure (columns, keys, indexes) and its DDL; a SQL editor (Ctrl+Enter, a question before a
+  statement that writes, the last queries, results copied as CSV or JSON). A read-only token
+  browses only. The token is kept in the system's password store, under the application's name.
 
 Deleting an application stays in the console, behind its typed confirmation. A server of 0.4.2
 to 0.4.6 opens too, for its applications and tokens; for what it lacks (the settings, the status,
@@ -990,6 +997,7 @@ travels in a header, and the console's cookie is `Secure` over HTTPS.
 |---|---|---|
 | `/v1/*` | the database protocol, on the database of the application the token opens | `Authorization: Bearer <token of an application>` |
 | `POST /v1/sql` | SQL with `?` parameters, rows as JSON objects (websites, any language) | a token of the application; a read-only token reads only |
+| `GET /v1/tables` | the application's tables: columns, types, keys, indexes, rows (`Nuage-Branch` for a branch) | a token of the application, read-only included |
 | `/v1/kv` | the application's key-value store (see [Key-value store](#key-value-store)) | a token of the application; a read-only token reads |
 | `/v1/files` | the application's files, through signed links to its bucket (see [Files](#files)) | a token of the application; a read-only token lists and downloads |
 | `/api/health` | `{"status":"ok"}` | public |

@@ -79,6 +79,161 @@
         }
       }
     },
+    "/v1/tables": {
+      "get": {
+        "operationId": "tables",
+        "summary": "The tables, as a database tool shows them",
+        "description": "The tables of the application and branch the token opens (header `Nuage-Branch`, else `main`): their stored columns in order, with type, nullability, keys and default, and their indexes (those of `CREATE INDEX` have a name).",
+        "responses": {
+          "200": {
+            "description": "The tables.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "branch": {
+                      "type": "string"
+                    },
+                    "tables": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "rows": {
+                            "type": "integer"
+                          },
+                          "bytes": {
+                            "type": "integer"
+                          },
+                          "primaryKey": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "columns": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string"
+                                },
+                                "type": {
+                                  "enum": [
+                                    "bool",
+                                    "smallint",
+                                    "int",
+                                    "bigint",
+                                    "real",
+                                    "double",
+                                    "text",
+                                    "bytes",
+                                    "uuid",
+                                    "timestamp",
+                                    "timestamptz",
+                                    "date",
+                                    "time",
+                                    "json"
+                                  ]
+                                },
+                                "nullable": {
+                                  "type": "boolean"
+                                },
+                                "primaryKey": {
+                                  "type": "boolean"
+                                },
+                                "autoIncrement": {
+                                  "type": "boolean"
+                                },
+                                "unique": {
+                                  "type": "boolean"
+                                },
+                                "default": {}
+                              }
+                            }
+                          },
+                          "indexes": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "columns": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "unique": {
+                                  "type": "boolean"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "branch": "main",
+                  "tables": [
+                    {
+                      "name": "users",
+                      "rows": 2,
+                      "bytes": 180,
+                      "primaryKey": "id",
+                      "columns": [
+                        {
+                          "name": "id",
+                          "type": "bigint",
+                          "nullable": false,
+                          "primaryKey": true,
+                          "autoIncrement": true,
+                          "unique": false,
+                          "default": null
+                        },
+                        {
+                          "name": "email",
+                          "type": "text",
+                          "nullable": false,
+                          "primaryKey": false,
+                          "autoIncrement": false,
+                          "unique": true,
+                          "default": null
+                        }
+                      ],
+                      "indexes": [
+                        {
+                          "name": null,
+                          "columns": [
+                            "email"
+                          ],
+                          "unique": true
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/sql": {
       "post": {
         "operationId": "sql",

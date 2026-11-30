@@ -76,7 +76,7 @@ use memoire_orm::{Database, Dialect, ExecResult, Executor, FromRow, Query, Resul
 use memoire_orm::{NuageDb, NuageTransaction};
 
 pub use crypto::Encryption;
-pub use embedded::{Embedded, EmbeddedTransaction, TableInfo};
+pub use embedded::{Embedded, EmbeddedTransaction, IndexInfo, TableInfo};
 pub use engine::{
     BackupInfo, BackupOptions, BackupStatus, BackupStore, DestinationStatus, DirectoryStore, Engine, EngineOptions,
     Event, MirrorStore, PrefixedStore, StorageStats,

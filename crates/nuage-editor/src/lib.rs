@@ -7,6 +7,7 @@ pub mod address;
 pub mod api;
 pub mod app;
 pub mod clip;
+pub mod data;
 pub mod format;
 pub mod guard;
 pub mod i18n;
