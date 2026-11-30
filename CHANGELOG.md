@@ -22,10 +22,31 @@ All notable changes to Nuage DB. Versions follow [Semantic Versioning](https://s
     five most frequent values in bars;
   - its **DDL**: the `CREATE TABLE` and `CREATE INDEX` that make it again;
   - the query tab: `EXPLAIN`, the last 20 queries, the tables to start from, a query given in
-    the link (`?sql=`), its time, the result **exported as CSV**, and **drawn as bars** when it
-    is a label and a number.
+    the link (`?sql=`), its time, the result **exported as CSV**, and drawn when it is a label
+    and a number: **bars, a line or a ring**, chosen with a tap (no script);
+  - the **diagram of the base**: every table with its columns, keys and rows, and arrows for its
+    relations, declared with `REFERENCES` or **guessed from a column's name** (`client_id` →
+    `clients`, `category_id` → `categories`), dashed; a table's **Relations** view draws it
+    with its neighbours, and lists both ways;
+  - **relations followed**: a value of the grid that points to another table leads to its row,
+    and a row lists the rows pointing to it (how many, in which table);
+  - **histograms** in the profile: numbers in 12 ranges, dates by month;
+  - an **import of CSV** (a file, or pasted): its columns matched by name, a preview of the
+    first rows, then one transaction (all or nothing), 50,000 rows at most;
+  - exports as **SQL** (`INSERT`), and the **whole base as SQL** (each table's DDL and rows,
+    a table pointed to before the one pointing to it);
+  - SQL to start from for each table: select, count, group by, by month, joins with its
+    relations, insert, update, delete;
+  - a new look: the tables on the side (with gauges of their rows), cards of the tables, type
+    badges in color, a grid whose header stays, true/false and NULL marked, light and dark.
   Every write is SQL with typed parameters, in one transaction, behind the form's CSRF token;
   a read runs only one statement that changes nothing.
+
+### Fixed
+
+- The most frequent values of a column (the console's profile) are those of `count(*)`:
+  `ORDER BY 2` is not read as a position by the SQL of Nuage DB, so the studio orders by the
+  count's name.
 - **The dashboard shows what a database holds.** A card of `/app` opens on the application's
   **Content**: its tables with their rows (a search field when there are many), then a table's
   rows page by page (50 at a time, in the order of the key), a row whole (tap it: every column,

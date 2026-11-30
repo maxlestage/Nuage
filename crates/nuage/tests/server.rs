@@ -4320,6 +4320,98 @@ async fn console_studio() {
     assert_eq!(csv.status, 400, "an export only reads");
     assert_eq!(count("SELECT count(*) FROM items").await, 59);
 
+    // Relations: declared with REFERENCES, or guessed from a column's name.
+    for q in [
+        "CREATE TABLE orders (id BIGSERIAL PRIMARY KEY, item_id BIGINT, buyer BIGINT REFERENCES items(id), qty INTEGER, at TIMESTAMPTZ)",
+        "INSERT INTO orders (item_id, buyer, qty, at) VALUES (4, 5, 2, '2026-10-01 10:00:00'), (4, 6, 1, '2026-11-02 10:00:00'), (5, 4, 7, '2026-11-03 10:00:00')",
+    ] {
+        let res = http(addr, "POST", "/v1/sql", &[("authorization", "Bearer t0ken")], &sql(q)).await;
+        assert_eq!(res.status, 200, "{q}: {}", res.body);
+    }
+    let diagram = c.request("GET", &format!("{base}?view=diagram"), &[]).await;
+    assert_eq!(diagram.status, 200);
+    assert!(
+        diagram.body.contains("<svg")
+            && diagram.body.contains(r#"class="edge guess""#)
+            && diagram.body.contains(r#"class="edge""#),
+        "{}",
+        diagram.body
+    );
+    let relations = c.request("GET", &format!("{base}/items?view=relations"), &[]).await;
+    assert!(relations.body.contains("orders.item_id") && relations.body.contains("orders.buyer"), "{}", relations.body);
+    // A value leads to the row it points to; a row lists those pointing to it.
+    let orders = c.request("GET", &format!("{base}/orders"), &[]).await;
+    assert!(orders.body.contains(r#"class="fk" href="/admin/apps/nuage/tables/items/row?key=4""#), "{}", orders.body);
+    let item = c.request("GET", &format!("{base}/items/row?key=4"), &[]).await;
+    assert!(item.body.contains("Rows pointing to this one") && item.body.contains("<b>2</b>"), "{}", item.body);
+    // SQL to start from: a join among them.
+    assert!(orders.body.contains("JOIN items"));
+    // The profile draws histograms of numbers and of dates by month.
+    let profile = c.request("GET", &format!("{base}/orders?view=profile"), &[]).await;
+    assert!(profile.body.contains(r#"class="hist""#) && profile.body.contains("2026-10"), "{}", profile.body);
+
+    // An import of CSV: a preview, then one transaction.
+    let csv = "qty;item_id;nope\n3;4;x\n9;;y\n";
+    let preview = c
+        .request(
+            "POST",
+            &format!("{base}/orders/import"),
+            &[("csrf", &token), ("csv", csv), ("header", "on"), ("sep", "auto")],
+        )
+        .await;
+    assert_eq!(preview.status, 200, "{}", preview.body);
+    assert!(preview.body.contains("Import 2 row(s)") && preview.body.contains("left out"), "{}", preview.body);
+    assert_eq!(count("SELECT count(*) FROM orders").await, 3, "nothing before the import");
+    let res = c
+        .request(
+            "POST",
+            &format!("{base}/orders/import"),
+            &[("csrf", &token), ("csv", csv), ("header", "on"), ("sep", "auto"), ("action", "import")],
+        )
+        .await;
+    assert_eq!(
+        (res.status, res.headers["location"].to_str().unwrap()),
+        (303, "/admin/apps/nuage/tables/orders?ok=imported&n=2"),
+        "{}",
+        res.body
+    );
+    assert_eq!(count("SELECT count(*) FROM orders WHERE item_id IS NULL").await, 1);
+    // A value that does not fit: nothing at all.
+    let res = c
+        .request(
+            "POST",
+            &format!("{base}/orders/import"),
+            &[("csrf", &token), ("csv", "qty\n1\nabc\n"), ("header", "on"), ("action", "import")],
+        )
+        .await;
+    assert_eq!(res.status, 400);
+    assert_eq!(count("SELECT count(*) FROM orders").await, 5);
+    // A file, sent as multipart/form-data.
+    let cookie = c.cookies.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("; ");
+    let body = format!(
+        "--BB\r\nContent-Disposition: form-data; name=\"csrf\"\r\n\r\n{token}\r\n--BB\r\nContent-Disposition: form-data; name=\"action\"\r\n\r\nimport\r\n--BB\r\nContent-Disposition: form-data; name=\"header\"\r\n\r\non\r\n--BB\r\nContent-Disposition: form-data; name=\"file\"; filename=\"o.csv\"\r\nContent-Type: text/csv\r\n\r\nqty,item_id\r\n11,4\r\n\r\n--BB--\r\n"
+    );
+    let res = http(
+        addr,
+        "POST",
+        &format!("{base}/orders/import"),
+        &[("content-type", "multipart/form-data; boundary=BB"), ("cookie", &cookie)],
+        &body,
+    )
+    .await;
+    assert_eq!(res.status, 303, "{}", res.body);
+    assert_eq!(count("SELECT count(*) FROM orders WHERE qty = 11").await, 1);
+
+    // Exports as SQL: a table, and the whole base, a table pointed to before the one pointing to it.
+    let sql_out = c.request("GET", &format!("{base}/orders/export?format=sql"), &[]).await;
+    assert!(sql_out.body.starts_with("INSERT INTO \"orders\" (\"id\""), "{}", sql_out.body);
+    let dump = c.request("GET", &format!("{base}?view=dump"), &[]).await;
+    assert!(dump.headers["content-disposition"].to_str().unwrap().contains("nuage.sql"));
+    let (i, o) =
+        (dump.body.find("CREATE TABLE \"items\"").unwrap(), dump.body.find("CREATE TABLE \"orders\"").unwrap());
+    assert!(i < o, "items before orders");
+    assert!(dump.body.contains("REFERENCES \"items\" (\"id\")"));
+
     // In French and Spanish, every text is translated (debug builds stop on one that is not).
     for lang in ["fr", "es"] {
         c.request("GET", &format!("/admin/apps/nuage?lang={lang}"), &[]).await;
@@ -4333,6 +4425,12 @@ async fn console_studio() {
             format!("{base}/items/row?key=4"),
             format!("{base}/items/row"),
             format!("{base}/items?ok=deleted&n=2"),
+            format!("{base}?view=diagram"),
+            format!("{base}/items?view=relations"),
+            format!("{base}/orders?view=import"),
+            format!("{base}/orders?view=profile"),
+            format!("{base}/items/row?key=4"),
+            format!("{base}?ok=imported&n=2"),
         ] {
             assert_eq!(c.request("GET", &path, &[]).await.status, 200, "{lang} {path}");
         }

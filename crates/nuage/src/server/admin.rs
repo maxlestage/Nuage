@@ -168,25 +168,6 @@ tbody tr:hover{background:var(--card2)}
 .mini{display:grid;grid-template-columns:repeat(3,1fr);gap:.35rem .75rem;margin:.6rem 0 0}.mini dt{color:var(--muted);font-size:.78rem}.mini dd{margin:0;font-variant-numeric:tabular-nums}
 .reveal pre{user-select:all}
 details.lang{border-bottom:1px solid var(--line)}details.lang summary{cursor:pointer;padding:.45rem 0;font-weight:600}
-.studio .toolbar{display:grid;gap:.5rem;margin:.75rem 0}.studio .filters{display:flex;flex-wrap:wrap;gap:.5rem;align-items:end;margin:.75rem 0}.studio .filters label{display:grid;gap:.15rem;flex:0 1 auto}.studio .filters label.grow{flex:1 1 18rem}.studio .filters label span,.studio label>span{font-size:.78rem;color:var(--muted);font-weight:600}
-.studio .actions{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}.studio .actions>*{flex:0 0 auto}.btn{display:inline-block;font-weight:600;border-radius:8px;padding:.45rem .8rem;background:var(--btn);color:var(--on-btn);text-decoration:none;border:1px solid transparent}.btn.ghost,.ghost-btn{background:var(--card);color:var(--fg);border:1px solid var(--line2)}.btn.ghost:hover,.ghost-btn:hover{border-color:var(--accent);color:var(--accent)}.btn.off{opacity:.4;pointer-events:none}
-.crumbs{margin:.25rem 0 .5rem;display:flex;flex-wrap:wrap;gap:.35rem;align-items:center}.tabs.sub{margin:.25rem 0 .75rem}
-.pager{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center;justify-content:center;text-align:center;margin:.6rem 0}.pager span{padding:0 .5rem;line-height:1.2}
-.grid-table td.pick,.grid-table th.pick{width:2.2rem;text-align:center}.grid-table input[type=checkbox]{width:1.15rem;height:1.15rem}.grid-table th a{color:var(--muted);text-decoration:none}.grid-table th a:hover{color:var(--accent)}a.key{font-weight:600;text-decoration:none}
-.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.danger-zone{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin:.6rem 0}.danger-zone>*{flex:0 0 auto}.danger-text{color:var(--bad)!important}
-.rowform{display:grid;gap:.7rem;max-width:46rem}.field{display:grid;gap:.25rem}.field label{font-weight:600}.field .null{font-weight:400;color:var(--muted)}.check{display:inline-flex;align-items:center;gap:.35rem;font-weight:400}.check input{width:auto}
-.dangers{display:grid;gap:.75rem;padding:.75rem;border:1px solid color-mix(in srgb,var(--bad) 40%,var(--line));border-radius:10px}.dangers label{display:grid;gap:.15rem}
-.indexform .checks{display:flex;flex-wrap:wrap;gap:.35rem .9rem;margin:.5rem 0}.indexform .row label{display:grid;gap:.15rem}
-.studio .row label{display:grid;gap:.15rem}.studio .row label.check{display:inline-flex}
-td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}td.links{font-size:.9rem}
-.profile{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,17rem),1fr));gap:.75rem}.profile h3{margin:0 0 .4rem;font-size:1rem;overflow-wrap:anywhere}.profile .mini{grid-template-columns:auto 1fr;gap:.2rem .6rem}.profile .mini dd{overflow-wrap:anywhere}
-.bar{height:.45rem;border-radius:9px;background:var(--bg2);overflow:hidden;margin:.2rem 0 .5rem}.bar span{display:block;height:100%;background:var(--accent)}
-.bars{list-style:none;margin:.6rem 0 0;padding:0;display:grid;gap:.3rem}.bars li{display:grid;grid-template-columns:minmax(4rem,9rem) 1fr auto;gap:.5rem;align-items:center;font-size:.85rem}.bars .label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bars .track{height:.7rem;border-radius:9px;background:var(--bg2);overflow:hidden}.bars .track span{display:block;height:100%;background:var(--accent);border-radius:9px}.bars .n{font-variant-numeric:tabular-nums;color:var(--muted)}
-details.aside,details.chart{margin:.75rem 0;border:1px solid var(--line);border-radius:10px;padding:.4rem .8rem;background:var(--card)}details.aside summary,details.chart summary{cursor:pointer;font-weight:600}.history{margin:.4rem 0;padding-left:1.2rem}.history li{margin:.15rem 0}.history a{text-decoration:none}.chips{display:flex;flex-wrap:wrap;gap:.3rem}
-.export{margin:.4rem 0;align-items:center}.export>*{flex:0 0 auto}pre.ddl{user-select:all;white-space:pre}
-.newtable td{padding:.3rem .4rem}.newtable td input:not([type=checkbox]):not([type=radio]),.newtable select{min-width:8rem}.newtable input[type=radio],.newtable input[type=checkbox]{width:1.15rem;height:1.15rem}
-p.summary{display:flex;flex-wrap:wrap;gap:.4rem;margin:.25rem 0 .5rem}p.summary .pill{font-size:.9rem;padding:.2rem .65rem}p.summary b{color:var(--fg)}
-@media (max-width:700px){.pager .edge{display:none}.studio .filters label{flex:1 1 45%}.studio .filters label.grow{flex-basis:100%}.studio input,.studio select,.studio textarea{font-size:16px}}
 .set{margin:.9rem 0;max-width:46rem}.set label{font-weight:600}.set input:not([type=checkbox]){display:block;max-width:14rem;margin:.25rem 0;font-weight:400}.set small{display:block}.check{font-weight:400!important}.check input{width:auto;margin-right:.35rem}.phone{display:none}@media (max-width:700px){.phone{display:block}}
 "#;
 
@@ -295,10 +276,11 @@ fn page(l: Lang, here: &str, title: &str, csrf: Option<&str>, body: &str) -> Str
     format!(
         r##"<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0e1427" media="(prefers-color-scheme: dark)"><title>{} · Nuage DB</title><style>{STYLE}</style></head>
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0e1427" media="(prefers-color-scheme: dark)"><title>{} · Nuage DB</title><style>{STYLE}{studio_css}</style></head>
 <body><header><strong>Nuage DB</strong>{nav}</header><main>{body}</main></body></html>"##,
         esc(title),
-        lang = l.code()
+        lang = l.code(),
+        studio_css = studio::CSS,
     )
 }
 
@@ -677,14 +659,18 @@ async fn route_inner(state: &Arc<State>, req: Request<Incoming>, peer: SocketAdd
     let origin = origin_of(req.headers());
     let cx = Cx { l, secure, csrf: csrf.clone(), here: path.clone() };
     if method == Method::POST {
-        let body = match body_of(state, req, FORM_BYTES).await {
+        // An import of CSV: a larger form, sent as multipart/form-data (a file).
+        let limit = if path.ends_with("/import") { studio::IMPORT_BYTES } else { FORM_BYTES };
+        let content_type =
+            req.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
+        let body = match body_of(state, req, limit).await {
             Ok(body) => body,
             Err(e) => {
                 let says = if form_status(&e) == 413 { "This form is too large." } else { "Invalid request." };
                 return html(form_status(&e), cx.page(t(l, "Error"), &format!("<p>{}</p>", t(l, says))));
             }
         };
-        let form = parse_form(&body.bytes);
+        let form = studio::multipart(&content_type, &body.bytes).unwrap_or_else(|| parse_form(&body.bytes));
         drop(body);
         if !form.get("csrf").is_some_and(|c| same_secret(c.as_bytes(), csrf.as_bytes())) {
             return html(
