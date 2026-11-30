@@ -158,11 +158,17 @@ fn connect(live: Live) {
 
 /// `GET /api/status`: (status code, body), `Err` without network.
 async fn fetch_status() -> Result<(u16, String), ()> {
+    get(STATUS_URL).await
+}
+
+/// `GET url` of this server, with the session's cookie: (status code, body), `Err`
+/// without network.
+pub async fn get(url: &str) -> Result<(u16, String), ()> {
     let init = RequestInit::new();
     init.set_method("GET");
     init.set_cache(RequestCache::NoStore);
     init.set_credentials(RequestCredentials::SameOrigin);
-    let request = web_sys::Request::new_with_str_and_init(STATUS_URL, &init).map_err(|_| ())?;
+    let request = web_sys::Request::new_with_str_and_init(url, &init).map_err(|_| ())?;
     let _ = request.headers().set("accept", "application/json");
     let response = JsFuture::from(window().fetch_with_request(&request)).await.map_err(|_| ())?;
     let response: web_sys::Response = response.dyn_into().map_err(|_| ())?;

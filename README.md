@@ -982,7 +982,9 @@ travels in a header, and the console's cookie is `Secure` over HTTPS.
 
 - **`/app`**, the live dashboard: requests per second, p50/p99 latency, connections,
   services, storage, cache, write-ahead log, backups, one card per application (its requests, latency, data, branches, encryption; chips narrow the cards and the log to one), and a live event
-  log. It is a Rust/WebAssembly island that reads `/api/status`, then follows
+  log. A card opens on the application's **Content**: its tables (searched by name), a table's
+  rows page by page, a row whole, the table's structure (read only, `/api/browse`); its
+  **Activity** tab has the figures. It is a Rust/WebAssembly island that reads `/api/status`, then follows
   `/api/status/stream` (Server-Sent Events, every second). It is private: the **Sign in**
   link goes through `/admin?next=/en/app/` and comes back to the dashboard. With
   `NUAGE_PUBLIC_STATUS=true`, visitors see the public subset. It installs as an app (PWA) and
@@ -1002,6 +1004,7 @@ travels in a header, and the console's cookie is `Secure` over HTTPS.
 | `/v1/files` | the application's files, through signed links to its bucket (see [Files](#files)) | a token of the application; a read-only token lists and downloads |
 | `/api/health` | `{"status":"ok"}` | public |
 | `/api/status`, `/api/status/stream` | live status, JSON and Server-Sent Events | an application's token (that application), the management token or a console session (all of them) |
+| `/api/browse/{app}`, `/api/browse/{app}/{table}?page=N` | an application's tables, and a page of a table's rows (read only: the dashboard's **Content** tab) | an application's token (its own), the management token or a console session (any) |
 | `/api/apps` | the management API: applications and their tokens (see [Create an application in one command](#create-an-application-in-one-command)) | `Authorization: Bearer <NUAGE_ADMIN_TOKEN>` |
 | `/admin` | the console | `NUAGE_ADMIN_PASSWORD` |
 | everything else | the website, `/app` included | public |

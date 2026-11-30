@@ -15,12 +15,14 @@
 //! answers are gzip-compressed for clients that accept it.
 //! | `/api/health` | `{"status":"ok"}` | public |
 //! | `/api/status`, `/api/status/stream` | live status, as JSON and as Server-Sent Events | an application's token (that application), the management token or a console session (all of them); a public subset with `public_status` |
+//! | `/api/browse/<app>`, `/api/browse/<app>/<table>` | an application's tables and a page of a table's rows, read only (the dashboard's content tab) | the application's token (its own), the management token or a console session (any) |
 //! | `/api/apps`, `/api/apps/{name}`, `/api/apps/{name}/tokens`, `/api/apps/{name}/origins` | the management API: applications, their tokens and websites, as JSON (see `manage`) | `Authorization: Bearer <NUAGE_ADMIN_TOKEN>` |
 //! | `/admin` | the management console | `NUAGE_ADMIN_PASSWORD` |
 //! | anything else (`GET`) | the site handler, if any, else a small home page | public |
 
 mod admin;
 pub(crate) mod apps;
+mod browse;
 mod fast;
 pub mod files;
 mod i18n;
@@ -1707,6 +1709,9 @@ async fn route(state: &Arc<State>, req: Request<Incoming>, peer: SocketAddr) -> 
     }
     if path == "/api/status" || path == "/api/status/stream" {
         return status::route(state, req, &path).await;
+    }
+    if path == "/api/browse" || path.starts_with("/api/browse/") {
+        return browse::route(state, req, &path).await;
     }
     if path == "/api/apps"
         || path.starts_with("/api/apps/")

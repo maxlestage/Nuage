@@ -19,6 +19,7 @@
 
 pub mod dashboard;
 pub mod details;
+pub mod explore;
 pub mod i18n;
 pub mod icons;
 pub mod routes;

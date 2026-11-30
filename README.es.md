@@ -1028,7 +1028,9 @@ instalador): el token viaja en una cabecera, y la cookie de la consola es `Secur
 
 - **`/app`**, el panel en directo: peticiones por segundo, latencia p50/p99, conexiones,
   servicios, almacenamiento, caché, registro de escritura, copias de seguridad, una tarjeta por aplicación (sus peticiones, latencia, datos, ramas y cifrado; unas pastillas limitan las tarjetas y el registro a una de ellas),
-  y un registro de eventos en directo. Es una isla Rust/WebAssembly que lee `/api/status` y
+  y un registro de eventos en directo. Una tarjeta se abre en el **Contenido** de la aplicación:
+  sus tablas (buscadas por nombre), las filas de una tabla página a página, una fila entera, la
+  estructura de la tabla (solo lectura, `/api/browse`); su pestaña **Actividad** tiene las cifras. Es una isla Rust/WebAssembly que lee `/api/status` y
   luego sigue `/api/status/stream` (Server-Sent Events, cada segundo). Es privado: el enlace
   **Iniciar sesión** pasa por `/admin?next=/es/app/` y vuelve al panel. Con
   `NUAGE_PUBLIC_STATUS=true`, los visitantes ven la parte pública. Se instala como una
@@ -1049,6 +1051,7 @@ instalador): el token viaja en una cabecera, y la cookie de la consola es `Secur
 | `/v1/files` | los archivos de la aplicación, por enlaces firmados hacia su bucket (ver [Archivos](#archivos)) | un token de la aplicación; un token de solo lectura lista y descarga |
 | `/api/health` | `{"status":"ok"}` | público |
 | `/api/status`, `/api/status/stream` | estado en directo, en JSON y en Server-Sent Events | token de una aplicación (esa aplicación), token de gestión o sesión de la consola (todas) |
+| `/api/browse/{app}`, `/api/browse/{app}/{table}?page=N` | las tablas de una aplicación, y una página de las filas de una tabla (solo lectura: la pestaña **Contenido** del panel) | token de una aplicación (la suya), token de gestión o sesión de la consola (todas) |
 | `/api/apps` | la API de gestión: las aplicaciones y sus tokens (ver [Crear una aplicación con un comando](#crear-una-aplicación-con-un-comando)) | `Authorization: Bearer <NUAGE_ADMIN_TOKEN>` |
 | `/admin` | la consola | `NUAGE_ADMIN_PASSWORD` |
 | todo lo demás | el sitio web, `/app` incluido | público |

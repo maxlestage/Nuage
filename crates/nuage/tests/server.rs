@@ -4017,3 +4017,64 @@ async fn tables_described() {
     // Sans jeton : refusé.
     assert_eq!(http(addr, "GET", "/v1/tables", &[], "").await.status, 401);
 }
+
+/// `/api/browse`: what the dashboard shows of an application's data.
+#[tokio::test]
+async fn browse_for_the_dashboard() {
+    let admin = "browse-admin-token-0123456789abcdef0123456789".to_owned();
+    let server = Server::new(engine("browse"), ServerOptions { admin_token: Some(admin.clone()), ..options() });
+    let running = server.listen("127.0.0.1:0").await.unwrap();
+    let addr = running.local_addr();
+    let (_, shop) = server.create_app("shop", "").unwrap();
+    let (_, blog) = server.create_app("blog", "").unwrap();
+    let (a, s, b) = (format!("Bearer {admin}"), format!("Bearer {shop}"), format!("Bearer {blog}"));
+    let json = |body: &str| serde_json::from_str::<serde_json::Value>(body).unwrap();
+    let sql = |q: &str| serde_json::json!({ "sql": q }).to_string();
+    let values: Vec<String> = (1..=120).map(|i| format!("('sku-{i}', {i}.5)")).collect();
+    for q in [
+        "CREATE TABLE items (id BIGSERIAL PRIMARY KEY, sku TEXT NOT NULL, price DOUBLE PRECISION, note TEXT)"
+            .to_owned(),
+        format!("INSERT INTO items (sku, price) VALUES {}", values.join(", ")),
+    ] {
+        let res = http(addr, "POST", "/v1/sql", &[("authorization", &s)], &sql(&q)).await;
+        assert_eq!(res.status, 200, "{q}: {}", res.body);
+    }
+    // The management token: the tables of any application.
+    let res = http(addr, "GET", "/api/browse/shop", &[("authorization", &a)], "").await;
+    assert_eq!(res.status, 200, "{}", res.body);
+    let body = json(&res.body);
+    assert_eq!(body["application"], "shop");
+    assert_eq!((body["tables"][0]["name"].as_str(), body["tables"][0]["rows"].as_i64()), (Some("items"), Some(120)));
+    // A page of rows, in the order of the key, as arrays.
+    let res = http(addr, "GET", "/api/browse/shop/items?page=1", &[("authorization", &a)], "").await;
+    assert_eq!(res.status, 200, "{}", res.body);
+    let body = json(&res.body);
+    assert_eq!(body["columns"], serde_json::json!(["id", "sku", "price", "note"]));
+    assert_eq!(
+        (body["page"].as_u64(), body["pageSize"].as_u64(), body["total"].as_u64()),
+        (Some(1), Some(50), Some(120))
+    );
+    let rows = body["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 50);
+    assert_eq!(rows[0], serde_json::json!([51, "sku-51", 51.5, null]));
+    // The last page, a size asked for, and a size over the most.
+    let res = http(addr, "GET", "/api/browse/shop/items?page=2", &[("authorization", &a)], "").await;
+    assert_eq!(json(&res.body)["rows"].as_array().unwrap().len(), 20);
+    let res = http(addr, "GET", "/api/browse/shop/items?size=7", &[("authorization", &a)], "").await;
+    assert_eq!(json(&res.body)["rows"].as_array().unwrap().len(), 7);
+    let res = http(addr, "GET", "/api/browse/shop/items?size=100000", &[("authorization", &a)], "").await;
+    assert_eq!(json(&res.body)["pageSize"], 200);
+    // An application's token: its own data, not another's.
+    let res = http(addr, "GET", "/api/browse/shop/items", &[("authorization", &s)], "").await;
+    assert_eq!(res.status, 200, "{}", res.body);
+    assert_eq!(http(addr, "GET", "/api/browse/shop", &[("authorization", &b)], "").await.status, 403);
+    let res = http(addr, "GET", "/api/browse/blog", &[("authorization", &b)], "").await;
+    assert_eq!((res.status, json(&res.body)["tables"].as_array().unwrap().len()), (200, 0));
+    // Nothing without credentials, nothing written, nothing that does not exist.
+    assert_eq!(http(addr, "GET", "/api/browse/shop", &[], "").await.status, 401);
+    assert_eq!(http(addr, "POST", "/api/browse/shop/items", &[("authorization", &a)], "").await.status, 405);
+    assert_eq!(http(addr, "GET", "/api/browse/nope", &[("authorization", &a)], "").await.status, 404);
+    let res = http(addr, "GET", "/api/browse/shop/nope", &[("authorization", &a)], "").await;
+    assert!(res.status >= 400 && res.status < 500, "{}: {}", res.status, res.body);
+    assert_eq!(http(addr, "GET", "/api/browse", &[("authorization", &a)], "").await.status, 404);
+}
