@@ -1117,6 +1117,7 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("the rows the filter keeps", "les lignes filtrées", "las filas filtradas"),
     ("{} column(s)", "{} colonne(s)", "{} columna(s)"),
     ("{} row(s) imported.", "{} ligne(s) importée(s).", "{} fila(s) importada(s)."),
+    ("Other tables", "Autres tables", "Otras tablas"),
 ];
 
 #[cfg(test)]

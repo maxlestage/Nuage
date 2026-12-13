@@ -4412,6 +4412,26 @@ async fn console_studio() {
     assert!(i < o, "items before orders");
     assert!(dump.body.contains("REFERENCES \"items\" (\"id\")"));
 
+    // Tables of a family together: the side list and the overview group them.
+    for q in
+        ["CREATE TABLE shop_carts (id BIGSERIAL PRIMARY KEY)", "CREATE TABLE shop_coupons (id BIGSERIAL PRIMARY KEY)"]
+    {
+        let res = http(addr, "POST", "/v1/sql", &[("authorization", "Bearer t0ken")], &sql(q)).await;
+        assert_eq!(res.status, 200, "{q}: {}", res.body);
+    }
+    let overview = c.request("GET", base, &[]).await;
+    assert!(
+        overview.body.contains(r#"id="family-shop""#) && overview.body.contains(r##"href="#family-shop""##),
+        "{}",
+        overview.body
+    );
+    assert!(overview.body.contains("Other tables") && overview.body.contains(r#"<span class="fn">shop</span>"#));
+    let shop = c.request("GET", &format!("{base}/shop_carts"), &[]).await;
+    assert!(
+        shop.body.contains(r#"<li class="fam"><details open><summary><span class="fn">shop</span>"#),
+        "the family of the table shown is open"
+    );
+
     // In French and Spanish, every text is translated (debug builds stop on one that is not).
     for lang in ["fr", "es"] {
         c.request("GET", &format!("/admin/apps/nuage?lang={lang}"), &[]).await;

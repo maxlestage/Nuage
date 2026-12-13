@@ -25,7 +25,7 @@
 #[path = "admin_studio_viz.rs"]
 mod viz;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::fmt::Write as _;
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
@@ -275,6 +275,55 @@ fn relations(tables: &[TableInfo]) -> Vec<Rel> {
         }
     }
     out
+}
+
+/// The tables grouped by family: those whose names start with the same word
+/// (`apple_transactions`, `apple_used_nonces` → `apple`), a table named as the
+/// plural of a family's word joining it (`matches` → `match`, `categories` →
+/// `category`), the migrations' tables together. A word of one table only
+/// makes no family: its table goes with the others (`None`, last). Families in
+/// the order of their word, tables in theirs.
+fn families<'a>(names: &[&'a str]) -> Vec<(Option<String>, Vec<&'a str>)> {
+    let bare = |n: &'a str| n.trim_start_matches('_');
+    // The words some name goes on after (`apple` of `apple_used_nonces`).
+    let prefixes: BTreeSet<&str> = names.iter().filter_map(|n| bare(n).split_once('_').map(|(w, _)| w)).collect();
+    let word = |n: &'a str| -> String {
+        let n = bare(n);
+        if n.ends_with("migrations") {
+            return "migrations".into();
+        }
+        match n.split_once('_') {
+            Some((w, _)) => w.to_owned(),
+            None => {
+                let singular = [
+                    n.strip_suffix("ies").map(|b| format!("{b}y")),
+                    n.strip_suffix("es").map(str::to_owned),
+                    n.strip_suffix('s').map(str::to_owned),
+                ];
+                singular.into_iter().flatten().find(|w| prefixes.contains(w.as_str())).unwrap_or_else(|| n.to_owned())
+            }
+        }
+    };
+    let words: Vec<String> = names.iter().map(|n| word(n)).collect();
+    let mut groups: BTreeMap<Option<String>, Vec<&'a str>> = BTreeMap::new();
+    for (n, w) in names.iter().zip(&words) {
+        let shared = words.iter().filter(|x| *x == w).count() > 1;
+        groups.entry(shared.then(|| w.clone())).or_default().push(n);
+    }
+    let mut out: Vec<(Option<String>, Vec<&'a str>)> = groups.into_iter().filter(|(k, _)| k.is_some()).collect();
+    let others: Vec<&'a str> = names.iter().copied().filter(|n| !out.iter().any(|(_, v)| v.contains(n))).collect();
+    for (_, v) in &mut out {
+        v.sort_unstable();
+    }
+    if !others.is_empty() {
+        out.push((None, others));
+    }
+    out
+}
+
+/// The anchor of a family in the overview.
+fn family_id(family: Option<&str>) -> String {
+    format!("family-{}", family.map_or_else(|| "others".to_owned(), url_encode))
 }
 
 /// Every table of the application, and their relations.
@@ -546,7 +595,49 @@ fn shell(cx: &Cx, app: &App, base: &Base, current: Option<&str>, here: &str, mai
     let most = base.tables.iter().map(|t| t.rows).max().unwrap_or(1).max(1) as f64;
     let mut side = String::new();
     let mut phone = String::new();
-    for t in &base.tables {
+    let names: Vec<&str> = base.tables.iter().map(|t| t.name.as_str()).collect();
+    let groups = families(&names);
+    // Grouped when there are families; a short list stays one list.
+    let grouped = groups.iter().any(|(f, _)| f.is_some());
+    for (family, list) in &groups {
+        let open = !grouped || current.is_some_and(|c| list.contains(&c)) || current.is_none() && groups.len() <= 6;
+        if grouped {
+            let label = family.as_deref().map_or_else(|| cx.t("Other tables").to_owned(), str::to_owned);
+            let _ = write!(
+                side,
+                r#"<li class="fam"><details{}><summary><span class="fn">{}</span><span class="ct">{}</span></summary><ul>"#,
+                if open { " open" } else { "" },
+                esc(&label),
+                list.len()
+            );
+            let _ =
+                write!(phone, r#"<li class="fam-h">{} <span class="muted">{}</span></li>"#, esc(&label), list.len());
+        }
+        for name in list {
+            let Some(t) = base.get(name) else { continue };
+            side_row(&mut side, &mut phone, app, t, current, most);
+        }
+        if grouped {
+            side.push_str("</ul></details></li>");
+        }
+    }
+    let _ = write!(
+        out,
+        r#"<details class="side-phone"><summary>{} {} ({})</summary><ul>{phone}</ul></details><div class="shell"><aside class="side"><h3>{} · {}</h3><form method="get" action="{root}/tables"><input type="search" name="q" placeholder="{}" aria-label="{}"></form><ul>{side}</ul></aside><div class="main">{main}</div></div>"#,
+        icon("table"),
+        cx.t("Tables"),
+        base.tables.len(),
+        cx.t("Tables"),
+        base.tables.len(),
+        cx.t("Search a table"),
+        cx.t("Search a table"),
+    );
+    out
+}
+
+/// A table in the side list, and in the phone's.
+fn side_row(side: &mut String, phone: &mut String, app: &App, t: &TableInfo, current: Option<&str>, most: f64) {
+    {
         let link = table_base(app, &t.name);
         let cur = if current == Some(t.name.as_str()) { r#" aria-current="page""# } else { "" };
         let _ = write!(
@@ -564,18 +655,6 @@ fn shell(cx: &Cx, app: &App, base: &Base, current: Option<&str>, here: &str, mai
             t.rows
         );
     }
-    let _ = write!(
-        out,
-        r#"<details class="side-phone"><summary>{} {} ({})</summary><ul>{phone}</ul></details><div class="shell"><aside class="side"><h3>{} · {}</h3><form method="get" action="{root}/tables"><input type="search" name="q" placeholder="{}" aria-label="{}"></form><ul>{side}</ul></aside><div class="main">{main}</div></div>"#,
-        icon("table"),
-        cx.t("Tables"),
-        base.tables.len(),
-        cx.t("Tables"),
-        base.tables.len(),
-        cx.t("Search a table"),
-        cx.t("Search a table"),
-    );
-    out
 }
 
 /// A GET under `/tables` (`rest`: what follows it).
@@ -700,8 +779,49 @@ fn overview_body(cx: &Cx, app: &App, base: &Base, query: &Query) -> String {
         return out;
     }
     let biggest = base.tables.iter().map(|t| t.bytes).max().unwrap_or(1).max(1) as f64;
-    out.push_str(r#"<div class="tcards" style="margin-top:.75rem">"#);
-    for t in shown {
+    let names: Vec<&str> = shown.iter().map(|t| t.name.as_str()).collect();
+    let groups = families(&names);
+    let grouped = groups.iter().any(|(f, _)| f.is_some());
+    if grouped {
+        // The families at a glance: a link to each, its tables and rows.
+        out.push_str(r#"<nav class="famnav" aria-label="families">"#);
+        for (family, list) in &groups {
+            let rows: i64 = list.iter().filter_map(|n| base.get(n)).map(|t| t.rows).sum();
+            let _ = write!(
+                out,
+                r##"<a href="#{}"><b>{}</b> <span>{} · {}</span></a>"##,
+                family_id(family.as_deref()),
+                esc(family.as_deref().unwrap_or(cx.t("Other tables"))),
+                list.len(),
+                esc(&cx.tf("{} row(s)", &[&rows])),
+            );
+        }
+        out.push_str("</nav>");
+    }
+    for (family, list) in &groups {
+        if grouped {
+            let rows: i64 = list.iter().filter_map(|n| base.get(n)).map(|t| t.rows).sum();
+            let _ = write!(
+                out,
+                r#"<h3 class="famh" id="{}">{} {} <span class="stat"><b>{}</b> {}</span><span class="stat"><b>{rows}</b> {}</span></h3>"#,
+                family_id(family.as_deref()),
+                icon(if family.is_some() { "columns" } else { "table" }),
+                esc(family.as_deref().unwrap_or(cx.t("Other tables"))),
+                list.len(),
+                cx.t("Tables"),
+                cx.t("Rows"),
+            );
+        }
+        out.push_str(&cards(cx, app, base, list, biggest));
+    }
+    out
+}
+
+/// The cards of `names`.
+fn cards(cx: &Cx, app: &App, base: &Base, names: &[&str], biggest: f64) -> String {
+    let l = cx.l;
+    let mut out = String::from(r#"<div class="tcards" style="margin-top:.75rem">"#);
+    for t in names.iter().filter_map(|n| base.get(n)) {
         let links = base.rels.iter().filter(|r| r.from == t.name || r.to == t.name).count();
         let _ = write!(
             out,
@@ -2629,6 +2749,29 @@ mod tests {
         assert_eq!(form["csrf"], "abc");
         assert_eq!(form["file"], "id,name\r\n1,x\r\n");
         assert!(multipart("application/x-www-form-urlencoded", b"a=b").is_none());
+    }
+
+    #[test]
+    fn families_of_tables() {
+        // The tables of a real application.
+        let names = "_memoire_migrations activity_intentions admin_login_challenges admin_security_events admin_users apple_notifications_seen apple_purchase_links apple_revoked_transactions apple_transactions apple_used_nonces banned_identities blocked_ips cafe_messages cafe_queue_entries cafe_sessions cafe_verdicts circle_memberships circle_pings circles content_likes crossing_optins crossings device_tokens email_opens failed_login_attempts goal_checkins host_table_messages host_table_seats host_tables in_app_purchases intention_changes journal_entries like_quota_uses likes login_logs match_member_states match_mutes match_notes match_pins matches meeting_plans message_reactions messages notification_preferences oauth_providers passports profile_bookmarks profile_passes profile_photos profile_prompts profile_red_flags profile_views profiles radar_likes radar_messages radar_pings radar_rooms revoked_tokens rewind_grants saved_escapades seaql_migrations spark_answers spark_queue_entries spark_sessions spark_validations subscriptions thread_questions uploaded_image_variants uploaded_images user_blocks user_reports user_subscriptions users waitlist_entries warm_intros wellbeing_settings";
+        let names: Vec<&str> = names.split(' ').collect();
+        let groups = families(&names);
+        let of =
+            |f: &str| groups.iter().find(|(k, _)| k.as_deref() == Some(f)).map(|(_, v)| v.clone()).unwrap_or_default();
+        assert_eq!(of("match"), ["match_member_states", "match_mutes", "match_notes", "match_pins", "matches"]);
+        assert_eq!(of("profile").len(), 7, "{:?}", of("profile"));
+        assert_eq!(of("user"), ["user_blocks", "user_reports", "user_subscriptions", "users"]);
+        assert_eq!(of("migrations"), ["_memoire_migrations", "seaql_migrations"]);
+        assert_eq!(of("circle"), ["circle_memberships", "circle_pings", "circles"]);
+        assert_eq!(of("apple").len(), 5);
+        let (last, others) = groups.last().unwrap();
+        assert!(last.is_none() && others.contains(&"passports") && others.contains(&"activity_intentions"));
+        assert_eq!(groups.iter().map(|(_, v)| v.len()).sum::<usize>(), names.len(), "every table, once");
+        // No family: one list.
+        assert_eq!(families(&["items", "orders"]), vec![(None, vec!["items", "orders"])]);
+        // A family of plurals: categories with category_links.
+        assert_eq!(families(&["categories", "category_links"])[0].0.as_deref(), Some("category"));
     }
 
     #[test]
