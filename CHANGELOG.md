@@ -39,6 +39,11 @@ All notable changes to Nuage DB. Versions follow [Semantic Versioning](https://s
     relations, insert, update, delete;
   - a new look: the tables on the side (with gauges of their rows), cards of the tables, type
     badges in color, a grid whose header stays, true/false and NULL marked, light and dark.
+  - the tables **grouped by family**: those whose names start with the same word
+    (`apple_*`, `cafe_*`, `profile_*`), a plural joining its family (`matches` with
+    `match_*`), the migrations together, the others last. The side list folds each family
+    (the one of the table shown open), and the overview has a link to each, with its tables
+    and rows.
   Every write is SQL with typed parameters, in one transaction, behind the form's CSRF token;
   a read runs only one statement that changes nothing.
 
